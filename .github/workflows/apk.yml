@@ -251,58 +251,31 @@ jobs:
           if(h.size>u8.length*0.5&&h.size<u8.length*2)a.push(h)}}
           catch(e){}});
           return a.length?a:b}
-          function entriesOf(dv,p,n){
-          var tb=[];
-          for(var i=0;i<n;i++){var us=dv.getUint32(p,true);p+=4;var cs=dv.getUint32(p,true);p+=4;var f=dv.getUint16(p,true);p+=2;tb.push({us:us,cs:cs,f:f})}
-          return tb}
-          function scoreOf(tb,o,ds,size){
-          var su=0,sc=0;
-          for(var i=0;i<tb.length;i++){var b=tb[i];if(!b.us||!b.cs)return null;sc+=b.cs;su+=b.us}
-          var d=Math.abs(su-size);if(d>size*0.02)return null;
-          var gap=o-ds-sc;if(gap<-16||gap>32)return null;
-          return d+Math.abs(gap)}
-          function walk(u8,h){
-          var len=u8.length,io=len-h.cbi;
+          function walkWith(u8,h,io,bs){
           if(io<=h.ds)throw new Error('zona vacia');
           var dp=h.ds,tot=0,tb=[];
           while(tot<h.size){
-          var want=Math.min(131072,h.size-tot);
+          var want=Math.min(bs,h.size-tot);
           var d=lz4dec(u8.subarray(dp,Math.min(io,dp+want+1024)),want);
-          if(!d.used)throw new Error('parado en '+dp);
-          if(d.length!==want)throw new Error('corte en '+dp+': '+d.length+'/'+want);
+          if(!d.used)throw new Error('parado');
+          if(d.length!==want)throw new Error('corte '+d.length+'/'+want);
           tb.push({us:want,cs:d.used,f:0x40});
           dp+=d.used;tot+=want;
-          if(dp>io)throw new Error('desborda '+dp+'>'+io)}
+          if(dp>io)throw new Error('desborda')}
           var gap=io-dp;
           if(gap<0||gap>15)throw new Error('resto '+gap);
-          return {tb:tb,ds:h.ds,off:io,src:'paseo',score:gap}}
-          function findTable(u8,h){
-          var len=u8.length,dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
-          var lo=Math.max(h.ds+1,len-1024),best=null;
-          for(var o=lo;o<=len-16;o++){
-          for(var k=0;k<=24;k++){
-          var p=o+k;
-          if(p+20>len)break;
-          var n=dv.getUint32(p+16,true);
-          if(n>0&&n<400&&p+20+n*10<=len){
-          var tb=entriesOf(dv,p+16,n),sc=scoreOf(tb,o,h.ds,h.size);
-          if(sc!==null&&(!best||sc<best.score))best={tb:tb,ds:h.ds,off:o,src:'crudo',score:sc}}}
-          try{var d=lz4dec(u8.subarray(o,Math.min(len,o+2400)),h.ubi);
-          if(d.length>=20){
-          var ddv=new DataView(d.buffer,d.byteOffset,d.byteLength);
-          for(var k2=0;k2<=48&&k2+20<=d.length;k2++){
-          var n2=ddv.getUint32(k2+16,true);
-          if(n2>0&&n2<400&&k2+20+n2*10<=d.length){
-          var tb2=entriesOf(ddv,k2+16,n2),sc2=scoreOf(tb2,o,h.ds,h.size);
-          if(sc2!==null&&(!best||sc2<best.score))best={tb:tb2,ds:h.ds,off:o,src:'lz4',score:sc2}}}}
-          }catch(e){}}
-          return best}
+          return {tb:tb,ds:h.ds,off:io,src:'paso'+bs,score:gap}}
+          function walk(u8,h){
+          var io=u8.length-h.cbi;
+          var ss=[h.size,1048576,524288,262144,131072],errs=[];
+          for(var i=0;i<ss.length;i++){
+          try{return walkWith(u8,h,io,ss[i])}catch(e){errs.push(ss[i]+':'+e.message)}}
+          throw new Error(errs.join(' | '))}
           function readTable(u8){
           var c=pickHdr(u8);
           if(!c.length)throw new Error('cabecera no valida');
           var err='';
           for(var i=0;i<c.length;i++){try{return walk(u8,c[i])}catch(e){err=e.message}}
-          for(var j=0;j<c.length;j++){var f=findTable(u8,c[j]);if(f)return f}
           throw new Error('sin tabla: '+err)}
           function decBlocks(u8,tb,dataStart){
           var dp=dataStart,parts=[],tot=0;
@@ -417,11 +390,9 @@ jobs:
           try{var c=pickHdr(ORIG);
           c.forEach(function(h){t+='hdr le='+h.le+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ds='+h.ds+'\n';
           try{var w=walk(ORIG,h);
-          var su=0;for(var i=0;i<w.tb.length;i++)su+=w.tb[i].us;
-          t+='PASEO OK n='+w.tb.length+' sumus='+su+'\n'}
-          catch(e){t+='paseo: '+e.message+'\n'}
-          var f=findTable(ORIG,h);
-          if(f)t+='busqueda src='+f.src+' off='+f.off+' n='+f.tb.length+'\n';else t+='busqueda: nada\n'});
+          var su=0,sc=0;for(var i=0;i<w.tb.length;i++){su+=w.tb[i].us;sc+=w.tb[i].cs}
+          t+='PASEO OK '+w.src+' n='+w.tb.length+' sumus='+su+' sumcs='+sc+'\n'}
+          catch(e){t+='paseo: '+e.message+'\n'}});
           t+='FIN\n'+hx(ORIG,ORIG.length-1024,1024)}
           catch(e){t+='ERROR: '+e.message}
           $('#log').textContent=t};
