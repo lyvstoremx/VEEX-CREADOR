@@ -173,12 +173,15 @@ jobs:
           <h1>HoloForge FF</h1>
           <div class="card">
           <canvas id="cv" width="660" height="240"></canvas>
-          <div class="lbl">Color interior</div>
+          <div class="lbl">Color de líneas</div>
           <div class="pals" id="pals"></div>
           <div class="sl"><span>Matiz</span><input type="range" id="hue" min="0" max="360" value="272"><b id="hueV">272</b></div>
           <div class="lbl">Color de bordes</div>
           <div class="pals" id="pals2"></div>
           <div class="sl"><span>Borde</span><input type="range" id="hue2" min="0" max="360" value="188"><b id="hue2V">188</b></div>
+          <div class="lbl">Color del núcleo</div>
+          <div class="pals" id="pals3"></div>
+          <div class="sl"><span>Núcleo</span><input type="range" id="hue3" min="0" max="360" value="2"><b id="hue3V">2</b></div>
           <div class="sl"><span>Brillo</span><input type="range" id="inten" min="30" max="300" value="150"><b id="intenV">1.5</b></div>
           <div class="sl"><span>Volumen</span><input type="range" id="vol" min="0" max="100" value="62"><b id="volV">62</b></div>
           <div class="sl"><span>Grietas</span><input type="range" id="crack" min="0" max="100" value="72"><b id="crackV">72</b></div>
@@ -232,22 +235,33 @@ jobs:
           var unity=rd(),rev=rd();p+=8;
           var cbi=dv.getUint32(p,false);p+=4;var ubi=dv.getUint32(p,false);p+=4;
           var flags=dv.getUint32(p,false);p+=4;
-          var hdrEnd=p,biStart=p;
-          if(flags&0x80)biStart=u8.length-cbi;
-          return {ver:ver,unity:unity,rev:rev,cbi:cbi,ubi:ubi,ctype:flags&0x3f,biStart:biStart,hdrEnd:hdrEnd}}
-          function dec(u8){var h=parse(u8),bi=u8.subarray(h.biStart,h.biStart+h.cbi);
-          if(h.ctype===2||h.ctype===3)bi=lz4dec(bi,h.ubi);else if(h.ctype===1)throw new Error('LZMA');
-          var dv=new DataView(bi.buffer,bi.byteOffset,bi.byteLength),p=16,n=dv.getUint32(p,false);p+=4;
-          var tb=[];
-          for(var i=0;i<n;i++){var us=dv.getUint32(p,false);p+=4;var cs=dv.getUint32(p,false);p+=4;var f=dv.getUint16(p,false);p+=2;tb.push({us:us,cs:cs,f:f&0x3f})}
-          var dp=h.hdrEnd,parts=[],tot=0;
-          for(var j=0;j<tb.length;j++){var b=tb[j],co=dp,ch=u8.subarray(dp,dp+b.cs);dp+=b.cs;
-          var d2;
-          if(b.f===0)d2=ch;else if(b.f===2||b.f===3)d2=lz4dec(ch,b.us);else throw new Error('LZMA');
-          parts.push(d2);b.compOff=co;b.flatOff=tot;tot+=b.us}
-          var data=new Uint8Array(tot),o=0;
-          for(var k=0;k<parts.length;k++){data.set(parts[k],o);o+=parts[k].length}
-          return {hdr:h,tb:tb,data:data}}
+          return {ver:ver,unity:unity,rev:rev,cbi:cbi,ubi:ubi,ctype:flags&0x3f,hdrEnd:p}}
+          function tryDec(u8,atEnd){
+            var h=parse(u8);
+            var biStart=atEnd?u8.length-h.cbi:h.hdrEnd;
+            var bi=u8.subarray(biStart,biStart+h.cbi);
+            if(h.ctype===2||h.ctype===3)bi=lz4dec(bi,h.ubi);
+            else if(h.ctype===1)throw new Error('LZMA');
+            var dv=new DataView(bi.buffer,bi.byteOffset,bi.byteLength);
+            var n=dv.getUint32(16,true);
+            if(!n||n>30000)throw new Error('n='+n);
+            var tb=[],p=20,sum=0;
+            for(var i=0;i<n;i++){var us=dv.getUint32(p,true);p+=4;var cs=dv.getUint32(p,true);p+=4;var f=dv.getUint16(p,true);p+=2;tb.push({us:us,cs:cs,f:f&0x3f});sum+=cs}
+            var exp=atEnd?(u8.length-h.cbi-h.hdrEnd):(u8.length-h.hdrEnd-h.cbi);
+            if(sum!==exp)throw new Error('suma '+sum+'/'+exp);
+            var dp=atEnd?h.hdrEnd:(h.hdrEnd+h.cbi),parts=[],tot=0;
+            for(var j=0;j<tb.length;j++){var b=tb[j],co=dp,ch=u8.subarray(dp,dp+b.cs);dp+=b.cs;
+              var d2;
+              if(b.f===0)d2=ch;else if(b.f===2||b.f===3)d2=lz4dec(ch,b.us);else throw new Error('LZMA');
+              parts.push(d2);b.compOff=co;b.flatOff=tot;tot+=b.us}
+            var data=new Uint8Array(tot),o=0;
+            for(var k=0;k<parts.length;k++){data.set(parts[k],o);o+=parts[k].length}
+            return {hdr:h,tb:tb,data:data,atEnd:atEnd}}
+          function dec(u8){
+            var e1='',e2='';
+            try{return tryDec(u8,false)}catch(e){e1=e.message}
+            try{return tryDec(u8,true)}catch(e){e2=e.message}
+            throw new Error('tabla ilegible ('+e1+' / '+e2+')')}
           function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
           function fromB64(s){var bin=atob(s),u=new Uint8Array(bin.length);
           for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
@@ -257,8 +271,7 @@ jobs:
             if(/scan|strip|line/.test(n))return 'scan';
             if(/intens|emiss|glow|bright|lumin|power/.test(n))return 'glow';
             return null}
-          function findProps(d,dv,s,e){
-            var out=[];
+          function findProps(d,dv,s,e){var out=[];
             for(var i=s;i<e-6;i++){
               if(d[i]!==0x5f)continue;
               var j=i+1,nm='_';
@@ -266,20 +279,20 @@ jobs:
               if(nm.length<4||d[j]!==0)continue;
               var v=dv.getFloat32(j+1,true);
               if(!isFinite(v)||Math.abs(v)>80)continue;
-              var k2=cat(nm);
-              if(k2)out.push({name:nm,off:j+1,v:v,k:k2});
-            }
+              var k2=cat(nm);if(k2)out.push({name:nm,off:j+1,v:v,k:k2})}
             return out}
-          var PALS=[['Cristal',272],['Megalodon',300],['Lava',18],['Cian',188],['Toxico',95],['Oro',44]];
+          var PALS=[['Violeta',272],['Cian',188],['Hielo',200],['Verde',95],['Oro',44],['Rosa',315]];
           var PALS2=[['Blanco',0],['Hielo',195],['Violeta',285],['Oro',48],['Rojo',5],['Verde',130]];
+          var PALS3=[['Rojo',2],['Naranja',22],['Blanco',0],['Cian',190],['Magenta',320],['Amarillo',50]];
           function mkPal(el,arr,hid,hv,def){arr.forEach(function(pr,i){var b=document.createElement('button');
           b.style.background='linear-gradient(160deg,hsl('+pr[1]+',95%,72%),hsl('+pr[1]+',90%,32%))';
           b.onclick=function(){document.querySelectorAll('#'+el+' button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
           $(hid).value=pr[1];$(hv).textContent=pr[1]};
           if(i===def)b.classList.add('on');$('#'+el).appendChild(b)})}
           mkPal('pals',PALS,'#hue','#hueV',0);
-          mkPal('pals2',PALS2,'#hue2','#hue2V',1);
-          ['hue','hue2','inten','vol','crack'].forEach(function(id){$('#'+id).oninput=function(){$('#'+id+'V').textContent=id==='inten'?($('#'+id).value/100).toFixed(1):$('#'+id).value}});
+          mkPal('pals2',PALS2,'#hue2','#hue2V',0);
+          mkPal('pals3',PALS3,'#hue3','#hue3V',0);
+          ['hue','hue2','hue3','inten','vol','crack'].forEach(function(id){$('#'+id).oninput=function(){$('#'+id+'V').textContent=id==='inten'?($('#'+id).value/100).toFixed(1):$('#'+id).value}});
           var cv=$('#cv'),cx=cv.getContext('2d'),seed=2027,CUR='armas';
           function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
           var SH_=[];for(var q=0;q<56;q++)SH_.push({x:rnd(),y:rnd(),w:0.03+rnd()*0.09,h:0.05+rnd()*0.19,z:rnd(),rot:(rnd()-0.5)*1.7});
@@ -288,7 +301,7 @@ jobs:
           if(v<0.55)return 0.155-(v-0.30)*0.10;return 0.11-(v-0.55)*0.11}
           var t0=performance.now();
           function draw(){var w=cv.width,h=cv.height,now=(performance.now()-t0)/1000;
-          var hue=+$('#hue').value,hue2=+$('#hue2').value,inten=+$('#inten').value/100,
+          var hue=+$('#hue').value,hue2=+$('#hue2').value,hue3=+$('#hue3').value,inten=+$('#inten').value/100,
           vol=+$('#vol').value/100,crack=+$('#crack').value/100,on=$('#useColor').checked;
           cx.fillStyle='#02060b';cx.fillRect(0,0,w,h);
           var ang=now*0.42;cx.save();cx.translate(w/2,h/2);
@@ -345,7 +358,7 @@ jobs:
           if(!window.MODS||!window.MODS[OUT])throw new Error('ese archivo no esta en la app: '+OUT);
           var B=fromB64(window.MODS[OUT]);
           if(A.length!==B.length)throw new Error('el original no corresponde');
-          var out=new Uint8Array(A),recol=0,skip=0,inN=0,bdN=0,blocks=[],dA=null,pv=0,pc=0,ps=0,pg=0,names={};
+          var out=new Uint8Array(A),recol=0,skip=0,inN=0,bdN=0,nuN=0,blocks=[],dA=null,pv=0,pc=0,ps=0,pg=0,names={};
           say('comparando…');
           try{
             dA=dec(A);var dB=dec(B);
@@ -361,9 +374,9 @@ jobs:
           var useColor=$('#useColor').checked,useProps=$('#useProps').checked;
           var VOL=+$('#vol').value/100,CR=+$('#crack').value/100;
           if(blocks.length){
-            var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,
+            var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,hue3=+$('#hue3').value/360,
             inten=+$('#inten').value/100,keep=$('#keep').checked;
-            var cIn=hsv2rgb(hue,0.9,1),cBd=hsv2rgb(hue2,0.95,1);
+            var cL=hsv2rgb(hue,0.9,1),cB=hsv2rgb(hue2,0.95,1),cN=hsv2rgb(hue3,0.95,1);
             blocks.forEach(function(bl){
               out.set(bl.bytes,bl.off);
               var d=dA.data,dv=new DataView(d.buffer,d.byteOffset,d.byteLength);
@@ -372,8 +385,7 @@ jobs:
               if(useProps){
                 findProps(copy,bdv,0,bl.us).forEach(function(p){
                   names[p.name]=1;
-                  var base=p.v>1?p.v/2:1;
-                  var t=null;
+                  var base=p.v>1?p.v/2:1,t=null;
                   if(p.k==='vol'){t=VOL*base*2;pv++}
                   else if(p.k==='crack'){t=CR*base*2;pc++}
                   else if(p.k==='scan'){t=CR*base;ps++}
@@ -391,8 +403,10 @@ jobs:
                 if(slots.length){
                   slots.forEach(function(o){
                     var r=bdv.getFloat32(o,true),g=bdv.getFloat32(o+4,true),bb=bdv.getFloat32(o+8,true);
-                    var lum=(r+g+bb)/3,brillo=lum>1.0,cc=brillo?cBd:cIn;
-                    if(brillo)bdN++;else inN++;
+                    var lum=(r+g+bb)/3;
+                    var esNucleo=(r>g*1.5&&r>bb*1.5);
+                    var cc=esNucleo?cN:(lum>1.0?cB:cL);
+                    if(esNucleo)nuN++;else if(lum>1.0)bdN++;else inN++;
                     var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
                     bdv.setFloat32(o,Math.min(8,cc[0]*k),true);bdv.setFloat32(o+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(o+8,Math.min(8,cc[2]*k),true)});
                   changed=true}
@@ -401,11 +415,11 @@ jobs:
                 var comp=null;try{comp=lz4enc(copy)}catch(e){}
                 if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++}
             });
-            say('recoloreados: '+recol+' (int '+inN+' / borde '+bdN+') · sin color: '+skip);
+            say('recoloreados: '+recol+' (línea '+inN+' / borde '+bdN+' / núcleo '+nuN+') · sin color: '+skip);
             say('props: vol '+pv+' · grietas '+pc+' · scan '+ps+' · brillo '+pg);
             var nm=Object.keys(names);
-            if(nm.length)say('nombres: '+nm.slice(0,25).join(' '));
-            else say('<span class="warn">el shader no expone propiedades con nombre</span>');
+            if(nm.length)say('nombres: '+nm.slice(0,20).join(' '));
+            else say('<span class="warn">sin propiedades con nombre</span>');
           } else {
             say('<span class="warn">modo crudo, sin color</span>');
             var i2=0,n2=A.length,h2=0;
@@ -420,6 +434,7 @@ jobs:
           var pct=(iguales/out.length*100).toFixed(2);
           say('peso: '+(out.length===A.length?'IDENTICO':'DISTINTO')+' · igual: '+pct+'%');
           if(out.length!==A.length)throw new Error('el peso cambio');
+          if(!useColor&&!useProps&&pct!=='100.00')throw new Error('no reprodujo el modificado');
           LAST=out;save(out,OUT);
           say('<span class="ok">Listo.</span>');
           $('#again').hidden=false})
@@ -524,5 +539,5 @@ jobs:
           zip -qry HoloForge.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: HoloForge-IPA
+          name: HoloForge-ipa
           path: HoloForge.ipa
