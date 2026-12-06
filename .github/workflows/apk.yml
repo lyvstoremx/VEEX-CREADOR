@@ -195,6 +195,7 @@ jobs:
           <input type="file" id="fA" hidden>
           <button class="act" id="go" style="margin-top:10px" disabled>Generar y guardar</button>
           <button class="ghost" id="again" hidden>Guardar otra vez</button>
+          <button class="ghost" id="dg">Ver cabecera</button>
           <div class="stat" id="log">Sin internet: el modificado ya va dentro.</div>
           </div>
           </div>
@@ -236,35 +237,62 @@ jobs:
           var cbi=dv.getUint32(p,false);p+=4;var ubi=dv.getUint32(p,false);p+=4;
           var flags=dv.getUint32(p,false);p+=4;
           return {ver:ver,unity:unity,rev:rev,cbi:cbi,ubi:ubi,ctype:flags&0x3f,hdrEnd:p}}
-          function tryDec(u8,atEnd){
-            var h=parse(u8);
-            var biStart=atEnd?u8.length-h.cbi:h.hdrEnd;
-            var bi=u8.subarray(biStart,biStart+h.cbi);
-            if(h.ctype===2||h.ctype===3)bi=lz4dec(bi,h.ubi);
-            else if(h.ctype===1)throw new Error('LZMA');
-            var dv=new DataView(bi.buffer,bi.byteOffset,bi.byteLength);
-            var n=dv.getUint32(16,true);
-            if(!n||n>30000)throw new Error('n='+n);
-            var tb=[],p=20,sum=0;
-            for(var i=0;i<n;i++){var us=dv.getUint32(p,true);p+=4;var cs=dv.getUint32(p,true);p+=4;var f=dv.getUint16(p,true);p+=2;tb.push({us:us,cs:cs,f:f&0x3f});sum+=cs}
-            var exp=atEnd?(u8.length-h.cbi-h.hdrEnd):(u8.length-h.hdrEnd-h.cbi);
-            if(sum!==exp)throw new Error('suma '+sum+'/'+exp);
-            var dp=atEnd?h.hdrEnd:(h.hdrEnd+h.cbi),parts=[],tot=0;
+          function decBlocks(u8,tb,dataStart){
+            var dp=dataStart,parts=[],tot=0;
             for(var j=0;j<tb.length;j++){var b=tb[j],co=dp,ch=u8.subarray(dp,dp+b.cs);dp+=b.cs;
               var d2;
               if(b.f===0)d2=ch;else if(b.f===2||b.f===3)d2=lz4dec(ch,b.us);else throw new Error('LZMA');
               parts.push(d2);b.compOff=co;b.flatOff=tot;tot+=b.us}
             var data=new Uint8Array(tot),o=0;
             for(var k=0;k<parts.length;k++){data.set(parts[k],o);o+=parts[k].length}
-            return {hdr:h,tb:tb,data:data,atEnd:atEnd}}
+            return {tb:tb,data:data}}
+          function tryAt(u8,o,ctype,len,dv){
+            var tbl;
+            if(ctype===0){
+              var n0=dv.getUint32(o+16,true);
+              if(!(n0>0&&n0<9000))return null;
+              if(o+20+n0*10>len)return null;
+              tbl=u8.subarray(o,o+20+n0*10);
+            } else {
+              var probe;
+              try{probe=lz4dec(u8.subarray(o,o+40),20)}catch(e){return null}
+              if(probe.length<20)return null;
+              var pv=new DataView(probe.buffer,probe.byteOffset,probe.byteLength);
+              var n1=pv.getUint32(16,true);
+              if(!(n1>0&&n1<9000))return null;
+              var need=20+n1*10;
+              try{tbl=lz4dec(u8.subarray(o,o+need),need)}catch(e){return null}
+              if(tbl.length<need)return null;
+            }
+            var tv=new DataView(tbl.buffer,tbl.byteOffset,tbl.byteLength);
+            var n=tv.getUint32(16,true),tb=[],p=20,sum=0;
+            for(var i=0;i<n;i++){
+              var us=tv.getUint32(p,true);p+=4;var cs=tv.getUint32(p,true);p+=4;var f=tv.getUint16(p,true);p+=2;
+              if(cs>len)return null;
+              tb.push({us:us,cs:cs,f:f&0x3f});sum+=cs}
+            if(!sum)return null;
+            var ds;
+            if(o+tbl.length+sum===len)ds=o+tbl.length;
+            else if(o+tbl.length===len)ds=o-sum;
+            else return null;
+            if(ds<12)return null;
+            return {tb:tb,ds:ds}}
+          function findTable(u8){
+            var len=u8.length,lim=Math.min(len,3000);
+            var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+            for(var o=0;o<lim;o++){
+              var a=tryAt(u8,o,2,len,dv);if(a)return a;
+              var b=tryAt(u8,o,0,len,dv);if(b)return b}
+            return null}
           function dec(u8){
-            var e1='',e2='';
-            try{return tryDec(u8,false)}catch(e){e1=e.message}
-            try{return tryDec(u8,true)}catch(e){e2=e.message}
-            throw new Error('tabla ilegible ('+e1+' / '+e2+')')}
+            var f=findTable(u8);
+            if(!f)throw new Error('tabla no encontrada');
+            var r=decBlocks(u8,f.tb,f.ds);
+            r.ds=f.ds;return r}
           function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
           function fromB64(s){var bin=atob(s),u=new Uint8Array(bin.length);
           for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
+          function hexs(u8,n){var s='';for(var i=0;i<Math.min(n,u8.length);i++)s+=u8[i].toString(16).padStart(2,'0');return s}
           function cat(n){n=n.toLowerCase();
             if(/depth|volume|slice|thick|displace|height|offset/.test(n))return 'vol';
             if(/crack|noise|shatter|break|fract/.test(n))return 'crack';
@@ -301,7 +329,7 @@ jobs:
           if(v<0.55)return 0.155-(v-0.30)*0.10;return 0.11-(v-0.55)*0.11}
           var t0=performance.now();
           function draw(){var w=cv.width,h=cv.height,now=(performance.now()-t0)/1000;
-          var hue=+$('#hue').value,hue2=+$('#hue2').value,hue3=+$('#hue3').value,inten=+$('#inten').value/100,
+          var hue=+$('#hue').value,hue2=+$('#hue2').value,inten=+$('#inten').value/100,
           vol=+$('#vol').value/100,crack=+$('#crack').value/100,on=$('#useColor').checked;
           cx.fillStyle='#02060b';cx.fillRect(0,0,w,h);
           var ang=now*0.42;cx.save();cx.translate(w/2,h/2);
@@ -351,6 +379,12 @@ jobs:
           CUR=(f.name.indexOf('avatar')>=0)?'personaje':'armas';
           $('#dA').innerHTML='ORIGINAL: '+f.name;
           $('#go').disabled=false};
+          $('#dg').onclick=function(){
+            if(!ORIG){$('#log').textContent='elige el archivo primero';return}
+            var t='len='+ORIG.length+'\nINI '+hexs(ORIG,96)+'\nFIN '+hexs(ORIG.subarray(ORIG.length-64),64);
+            try{var h=parse(ORIG);t+='\nver='+h.ver+' unity='+h.unity+' ctype='+h.ctype+' cbi='+h.cbi+' ubi='+h.ubi+' hdrEnd='+h.hdrEnd}catch(e){t+='\nparse: '+e.message}
+            try{var f=findTable(ORIG);t+='\ntabla: '+(f?('n='+f.tb.length+' ds='+f.ds):'no')}catch(e){t+='\nbusqueda: '+e.message}
+            $('#log').textContent=t};
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
           var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
           Promise.resolve().then(function(){
@@ -419,7 +453,6 @@ jobs:
             say('props: vol '+pv+' · grietas '+pc+' · scan '+ps+' · brillo '+pg);
             var nm=Object.keys(names);
             if(nm.length)say('nombres: '+nm.slice(0,20).join(' '));
-            else say('<span class="warn">sin propiedades con nombre</span>');
           } else {
             say('<span class="warn">modo crudo, sin color</span>');
             var i2=0,n2=A.length,h2=0;
