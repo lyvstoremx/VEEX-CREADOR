@@ -370,7 +370,7 @@ jobs:
           var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
           bdv.setFloat32(rel,Math.min(8,cc[0]*k),true);bdv.setFloat32(rel+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(rel+8,Math.min(8,cc[2]*k),true)});
           var comp=null;try{comp=lz4enc(copy)}catch(e){}
-          if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+bl.cs-1+1);recol++}else skip++});
+          if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++});
           say('recoloreados: '+recol+' (interior '+inN+' / bordes '+bdN+') · sin color: '+skip);
           var chk=dec(out);
           var iguales=0;for(var z=0;z<out.length;z++)if(out[z]===B[z])iguales++;
@@ -387,6 +387,10 @@ jobs:
           </script></body></html>
           HTML
           cp index.html app/src/main/assets/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: src-html
+          path: index.html
       - name: compilar apk
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
@@ -395,11 +399,16 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
   ipa:
+    needs: apk
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: src-html
       - name: compilar ipa
         run: |
+          ls -l index.html
           cat > App.swift <<'EOF'
           import UIKit
           import WebKit
