@@ -228,30 +228,30 @@ jobs:
           var t2=d++;putLen(t2,src.length-anchor);
           for(var k=anchor;k<src.length;k++)dst[d++]=src[k];
           return dst.subarray(0,d)}
-          function parseHdr(u8,be){
+          function parseHdr(u8,le){
           var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
           var sig='';for(var i=0;i<8;i++)sig+=String.fromCharCode(u8[i]);
           if(sig!=='UnityFS\u0000')throw new Error('no es UnityFS');
           var ver=dv.getUint32(8,false),p=12;
           function rd(){var s='';while(p<u8.length&&u8[p]!==0&&p-12<64)s+=String.fromCharCode(u8[p++]);p++;return s}
           var unity=rd(),rev=rd();
-          var size=dv.getUint32(p,be)+dv.getUint32(p+4,be)*4294967296;p+=8;
-          var cbi=dv.getUint32(p,be);p+=4;
-          var ubi=dv.getUint32(p,be);p+=4;
-          var flags=dv.getUint32(p,be);p+=4;
+          var w1=dv.getUint32(p,le),w2=dv.getUint32(p+4,le);
+          var size=le?(w1+w2*4294967296):(w1*4294967296+w2);p+=8;
+          var cbi=dv.getUint32(p,le);p+=4;
+          var ubi=dv.getUint32(p,le);p+=4;
+          var flags=dv.getUint32(p,le);p+=4;
           var ds=(flags&0x200)?((p+15)&~15):p;
-          return {ver:ver,size:size,cbi:cbi,ubi:ubi,flags:flags,ctype:flags&0x3f,ds:ds,be:be}}
+          return {ver:ver,size:size,cbi:cbi,ubi:ubi,flags:flags,ctype:flags&0x3f,ds:ds,le:le}}
           function pickHdr(u8){var out=[];
-          [true,false].forEach(function(be){
-          try{var h=parseHdr(u8,be);
-          if(h.cbi>0&&h.cbi<u8.length&&h.ds<u8.length&&(h.ctype===0||h.ctype===2||h.ctype===3))out.push(h)}
+          [false,true].forEach(function(le){
+          try{var h=parseHdr(u8,le);
+          if(h.cbi>0&&h.cbi<u8.length&&h.ds<u8.length&&h.size>u8.length*0.5&&h.size<u8.length*2&&(h.ctype===0||h.ctype===2||h.ctype===3))out.push(h)}
           catch(e){}});
           return out}
           function tableFrom(u8,h){
           var len=u8.length;
           if(!h.cbi||h.cbi>len)throw new Error('cbi '+h.cbi);
           var io=len-h.cbi;
-          if(h.flags&0x200)io=(io+15)&~15;
           if(io<h.ds)throw new Error('tabla solapada');
           var info;
           if(h.ctype===0)info=u8.subarray(io,io+h.cbi);
@@ -269,7 +269,7 @@ jobs:
           var f=tv.getUint16(p,true);p+=2;
           if(!us||!cs)throw new Error('bloque '+i+' vacio');
           tb.push({us:us,cs:cs,f:f});su+=us;sc+=cs}
-          if(h.size>len*0.25&&h.size<len*8&&su!==h.size)throw new Error('us '+su+' != size '+h.size);
+          if(su!==h.size)throw new Error('us '+su+' != size '+h.size);
           var gap=io-h.ds-sc;
           if(gap<0||gap>15)throw new Error('cs descuadra: '+gap);
           return {tb:tb,ds:h.ds,size:h.size}}
@@ -278,7 +278,7 @@ jobs:
           if(!c.length)throw new Error('cabecera no valida');
           var errs=[];
           for(var i=0;i<c.length;i++){
-          try{return tableFrom(u8,c[i])}catch(e){errs.push('be='+c[i].be+': '+e.message)}}
+          try{return tableFrom(u8,c[i])}catch(e){errs.push('le='+c[i].le+': '+e.message)}}
           throw new Error(errs.join(' | '))}
           function decBlocks(u8,tb,dataStart){
           var dp=dataStart,parts=[],tot=0;
@@ -391,10 +391,20 @@ jobs:
           if(!ORIG){$('#log').textContent='elige el archivo primero';return}
           var t='len='+ORIG.length+'\nINI\n'+hx(ORIG,0,128)+'\nFIN\n'+hx(ORIG,ORIG.length-128,128)+'\n';
           try{var c=pickHdr(ORIG);
-          if(!c.length)t+='ninguna cabecera valida';
-          c.forEach(function(h){t+='cand be='+h.be+' ver='+h.ver+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ctype='+h.ctype+' ds='+h.ds+'\n'});
-          if(c.length){try{var f=readTable(ORIG);t+='TABLA OK n='+f.tb.length}catch(e){t+='tabla: '+e.message}}}
-          catch(e){t+='ERROR: '+e.message}
+          if(!c.length)t+='ninguna cabecera valida\n';
+          c.forEach(function(h){
+          t+='--- le='+h.le+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ctype='+h.ctype+' ds='+h.ds+'\n';
+          [[h.cbi,h.ubi,0],[h.cbi,h.ubi,1]].forEach(function(pm){
+          var cb=pm[0],ub=pm[1],io=ORIG.length-cb;
+          if(pm[2]&&(h.flags&0x200))io=(io+15)&~15;
+          if(io<0||io>=ORIG.length){t+='  io fuera\n';return}
+          t+='  io='+io+' alin='+pm[2]+' cs='+cb+' us='+ub+'\n  CRUDO '+hx(ORIG,io,48)+'\n';
+          try{var d=lz4dec(ORIG.subarray(io,io+cb),ub);
+          t+='  DEC len='+d.length+'\n  '+hx(d,0,48)+'\n';
+          if(d.length>=20){var dv=new DataView(d.buffer,d.byteOffset,d.byteLength);
+          t+='  nLE='+dv.getUint32(16,true)+' nBE='+dv.getUint32(16,false)+'\n'}}
+          catch(e){t+='  dec: '+e.message+'\n'}})});
+          }catch(e){t+='ERROR: '+e.message}
           $('#log').textContent=t};
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
           var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
