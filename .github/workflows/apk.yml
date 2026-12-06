@@ -136,21 +136,12 @@ jobs:
             }
           }
           EOF
-          cat > mod.js <<'MJ'
-          window.MODS={
-          "shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D":"__SH__",
-          "optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D":"__AV__"};
-          MJ
-          S1=$(curl -sL --retry 3 "https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/3b33a855b934024c5c7d418add4258e058ad9679/shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D%20modificado" | base64 -w0)
-          S2=$(curl -sL --retry 3 "https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/3b33a855b934024c5c7d418add4258e058ad9679/optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D%20modificado" | base64 -w0)
-          python3 - <<'PY'
-          import io
-          s1=open('s1.txt').read() if False else None
-          PY
-          echo "$S1" > s1.txt
-          echo "$S2" > s2.txt
-          sed -i "s|__SH__|$(echo $S1)|" mod.js
-          sed -i "s|__AV__|$(echo $S2)|" mod.js
+          curl -sL --retry 3 -o m1.bin "https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/3b33a855b934024c5c7d418add4258e058ad9679/shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D%20modificado"
+          curl -sL --retry 3 -o m2.bin "https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/3b33a855b934024c5c7d418add4258e058ad9679/optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D%20modificado"
+          ls -l m1.bin m2.bin
+          test "$(stat -c%s m1.bin)" -eq 1486274 || exit 1
+          test "$(stat -c%s m2.bin)" -eq 381140 || exit 1
+          { printf 'window.MODS={"shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D":"'; base64 -w0 < m1.bin; printf '","optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D":"'; base64 -w0 < m2.bin; printf '"};'; } > mod.js
           ls -l mod.js
           cp mod.js app/src/main/assets/mod.js
           cat > index.html <<'HTML'
@@ -334,6 +325,7 @@ jobs:
           var A=ORIG;
           if(!window.MODS||!window.MODS[OUT])throw new Error('ese archivo no esta en la app: '+OUT);
           var B=fromB64(window.MODS[OUT]);
+          if(B.length<1000)throw new Error('el modificado interno esta corrupto ('+B.length+' B)');
           if(A.length!==B.length)throw new Error('el original no corresponde ('+A.length+' vs '+B.length+')');
           say('descomprimiendo…');
           var dA=dec(A),dB=dec(B);
