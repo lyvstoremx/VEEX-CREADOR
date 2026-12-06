@@ -251,26 +251,15 @@ jobs:
           if(h.size>u8.length*0.5&&h.size<u8.length*2)a.push(h)}}
           catch(e){}});
           return a.length?a:b}
-          function walkWith(u8,h,io,bs){
-          if(io<=h.ds)throw new Error('zona vacia');
-          var dp=h.ds,tot=0,tb=[];
-          while(tot<h.size){
-          var want=Math.min(bs,h.size-tot);
-          var d=lz4dec(u8.subarray(dp,Math.min(io,dp+want+1024)),want);
-          if(!d.used)throw new Error('parado');
-          if(d.length!==want)throw new Error('corte '+d.length+'/'+want);
-          tb.push({us:want,cs:d.used,f:0x40});
-          dp+=d.used;tot+=want;
-          if(dp>io)throw new Error('desborda')}
-          var gap=io-dp;
-          if(gap<0||gap>15)throw new Error('resto '+gap);
-          return {tb:tb,ds:h.ds,off:io,src:'paso'+bs,score:gap}}
           function walk(u8,h){
           var io=u8.length-h.cbi;
-          var ss=[h.size,1048576,524288,262144,131072],errs=[];
-          for(var i=0;i<ss.length;i++){
-          try{return walkWith(u8,h,io,ss[i])}catch(e){errs.push(ss[i]+':'+e.message)}}
-          throw new Error(errs.join(' | '))}
+          if(io<=h.ds)throw new Error('zona vacia');
+          var cap=(io-h.ds)*8+65536;
+          var d=lz4dec(u8.subarray(h.ds,io),cap);
+          if(!d.length)throw new Error('vacio');
+          var gap=io-(h.ds+d.used);
+          if(gap<0||gap>15)throw new Error('resto '+gap+' de '+d.length);
+          return {tb:[{us:d.length,cs:d.used,f:0x40}],ds:h.ds,off:io,src:'unico',score:gap}}
           function readTable(u8){
           var c=pickHdr(u8);
           if(!c.length)throw new Error('cabecera no valida');
@@ -390,9 +379,8 @@ jobs:
           try{var c=pickHdr(ORIG);
           c.forEach(function(h){t+='hdr le='+h.le+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ds='+h.ds+'\n';
           try{var w=walk(ORIG,h);
-          var su=0,sc=0;for(var i=0;i<w.tb.length;i++){su+=w.tb[i].us;sc+=w.tb[i].cs}
-          t+='PASEO OK '+w.src+' n='+w.tb.length+' sumus='+su+' sumcs='+sc+'\n'}
-          catch(e){t+='paseo: '+e.message+'\n'}});
+          t+='CHORRO OK len='+w.tb[0].us+' used='+w.tb[0].cs+'\n'}
+          catch(e){t+='chorro: '+e.message+'\n'}});
           t+='FIN\n'+hx(ORIG,ORIG.length-1024,1024)}
           catch(e){t+='ERROR: '+e.message}
           $('#log').textContent=t};
