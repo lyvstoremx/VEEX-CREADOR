@@ -136,6 +136,23 @@ jobs:
             }
           }
           EOF
+          cat > mod.js <<'MJ'
+          window.MODS={
+          "shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D":"__SH__",
+          "optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D":"__AV__"};
+          MJ
+          S1=$(curl -sL --retry 3 "https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/3b33a855b934024c5c7d418add4258e058ad9679/shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D%20modificado" | base64 -w0)
+          S2=$(curl -sL --retry 3 "https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/3b33a855b934024c5c7d418add4258e058ad9679/optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D%20modificado" | base64 -w0)
+          python3 - <<'PY'
+          import io
+          s1=open('s1.txt').read() if False else None
+          PY
+          echo "$S1" > s1.txt
+          echo "$S2" > s2.txt
+          sed -i "s|__SH__|$(echo $S1)|" mod.js
+          sed -i "s|__AV__|$(echo $S2)|" mod.js
+          ls -l mod.js
+          cp mod.js app/src/main/assets/mod.js
           cat > index.html <<'HTML'
           <!doctype html><html><head><meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -184,16 +201,13 @@ jobs:
           <input type="file" id="fA" hidden>
           <button class="act" id="go" style="margin-top:10px" disabled>Generar y guardar</button>
           <button class="ghost" id="again" hidden>Guardar otra vez</button>
-          <div class="stat" id="log">Solo necesito el original. El modificado lo saco yo del repo.</div>
-          <p class="hint">El resultado sale con el nombre del original y el mismo peso.</p>
-          <div class="lbl" style="margin-top:12px">Plan B · si no baja el modificado</div>
-          <div class="drop" id="dB">Toca para elegirlo <b>a mano</b></div>
-          <input type="file" id="fB" hidden>
+          <div class="stat" id="log">Sin internet: el modificado ya va dentro.</div>
+          <p class="hint">Sale con el nombre del original y el mismo peso.</p>
           </div>
           </div>
+          <script src="mod.js"></script>
           <script>
           var $=function(s){return document.querySelector(s)};
-          var C='3b33a855b934024c5c7d418add4258e058ad9679';
           function lz4dec(src,maxOut){var dst=new Uint8Array(maxOut),s=0,d=0;
           while(s<src.length){var tok=src[s++],lit=tok>>4;
           if(lit===15){var b;do{b=src[s++];lit+=b}while(b===255&&s<src.length)}
@@ -244,6 +258,8 @@ jobs:
           for(var k=0;k<parts.length;k++){data.set(parts[k],o);o+=parts[k].length}
           return {hdr:h,tb:tb,data:data}}
           function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
+          function fromB64(s){var bin=atob(s),u=new Uint8Array(bin.length);
+          for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
           var PALS=[['Cristal',272],['Megalodon',300],['Lava',18],['Cian',188],['Toxico',95],['Oro',44]];
           var PALS2=[['Blanco',0],['Hielo',195],['Violeta',285],['Oro',48],['Rojo',5],['Verde',130]];
           function mkPal(el,arr,hid,hv,def){arr.forEach(function(pr,i){var b=document.createElement('button');
@@ -305,42 +321,20 @@ jobs:
           window.webkit.messageHandlers.save.postMessage({name:name,b64:b64(u8)});return}
           var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;
           document.body.appendChild(a);a.click();a.remove()}
-          var ORIG=null,MOD=null,OUT='',LAST=null;
-          function upd(){$('#go').disabled=!ORIG}
+          var ORIG=null,OUT='',LAST=null;
           $('#dA').onclick=function(){$('#fA').click()};
-          $('#dB').onclick=function(){$('#fB').click()};
           $('#fA').onchange=async function(e){var f=e.target.files[0];if(!f)return;
           ORIG=new Uint8Array(await f.arrayBuffer());OUT=f.name;
           CUR=(f.name.indexOf('avatar')>=0)?'personaje':'armas';
-          $('#dA').innerHTML='ORIGINAL: '+f.name+' ('+ORIG.length+' B)';upd()};
-          $('#fB').onchange=async function(e){var f=e.target.files[0];if(!f)return;
-          MOD=new Uint8Array(await f.arrayBuffer());
-          $('#dB').innerHTML='MODIFICADO a mano: '+f.name+' ('+MOD.length+' B)'};
-          function grab(f,say){
-          var M=[
-          {n:'GitHub',k:'b64',u:'https://api.github.com/repos/lyvstoremx/Pruebas-levi/contents/'+encodeURIComponent(f)+'?ref='+C},
-          {n:'raw',k:'raw',u:'https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)},
-          {n:'Statically',k:'raw',u:'https://cdn.statically.io/gh/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)},
-          {n:'jsDelivr',k:'raw',u:'https://cdn.jsdelivr.net/gh/lyvstoremx/Pruebas-levi@'+C+'/'+encodeURIComponent(f).replace(/~/g,'%7E')}];
-          var i=0;
-          function next(){
-          if(i>=M.length)return Promise.reject(new Error('no se pudo bajar el modificado, usa el plan B'));
-          var m=M[i++];
-          say('bajando modificado por '+m.n+'…');
-          return fetch(m.u,{cache:'no-store'}).then(function(r){
-          if(!r.ok){say(m.n+' HTTP '+r.status);return next()}
-          if(m.k==='b64')return r.json().then(function(j){var bin=atob((j.content||'').replace(/\n/g,'')),u=new Uint8Array(bin.length);
-          for(var k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);say(m.n+' OK');return u});
-          return r.arrayBuffer().then(function(ab){var u=new Uint8Array(ab);if(u.length<1000)throw new Error('vacio');say(m.n+' OK ('+u.length+' B)');return u})})
-          .catch(function(){say(m.n+' fallo');return next()})}
-          return next()}
+          $('#dA').innerHTML='ORIGINAL: '+f.name+' ('+ORIG.length+' B)';
+          $('#go').disabled=false};
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
           var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
-          Promise.resolve()
-          .then(function(){if(MOD)return MOD;return grab(OUT+' modificado',say)})
-          .then(function(B){
+          Promise.resolve().then(function(){
           var A=ORIG;
-          if(A.length!==B.length)throw new Error('el modificado no corresponde a ese original');
+          if(!window.MODS||!window.MODS[OUT])throw new Error('ese archivo no esta en la app: '+OUT);
+          var B=fromB64(window.MODS[OUT]);
+          if(A.length!==B.length)throw new Error('el original no corresponde ('+A.length+' vs '+B.length+')');
           say('descomprimiendo…');
           var dA=dec(A),dB=dec(B);
           if(dA.tb.length!==dB.tb.length)throw new Error('tablas distintas');
@@ -394,7 +388,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: src-html
-          path: index.html
+          path: |
+            index.html
+            mod.js
       - name: compilar apk
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
@@ -412,7 +408,7 @@ jobs:
           name: src-html
       - name: compilar ipa
         run: |
-          ls -l index.html
+          ls -l index.html mod.js
           cat > App.swift <<'EOF'
           import UIKit
           import WebKit
@@ -480,6 +476,7 @@ jobs:
           cp HoloForge Payload/HoloForge.app/
           cp Info.plist Payload/HoloForge.app/
           cp index.html Payload/HoloForge.app/
+          cp mod.js Payload/HoloForge.app/
           chmod +x Payload/HoloForge.app/HoloForge
           zip -qry HoloForge.ipa Payload
           ls -l HoloForge.ipa
