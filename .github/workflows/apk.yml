@@ -212,7 +212,7 @@ jobs:
           ml+=4;var m=d-off;
           for(var j=0;j<ml;j++)dst[d++]=dst[m++];
           if(d>=maxOut)break}
-          return dst.subarray(0,d)}
+          var r=dst.subarray(0,d);r.used=s;return r}
           function lz4enc(src){var cap=src.length+(src.length>>5)+64,dst=new Uint8Array(cap),hash=new Int32Array(4096).fill(-1),s=0,d=0,anchor=0;
           function H(v){return (Math.imul(v,2654435761)>>>20)&4095}
           function putLen(t,lit){if(lit>=15){dst[t]=0xf0;var l=lit-15;while(l>=255){dst[d++]=255;l-=255}dst[d++]=l}else dst[t]=lit<<4}
@@ -261,6 +261,20 @@ jobs:
           var d=Math.abs(su-size);if(d>size*0.02)return null;
           var gap=o-ds-sc;if(gap<-16||gap>32)return null;
           return d+Math.abs(gap)}
+          function walk(u8,h){
+          var len=u8.length,io=len-h.cbi;
+          if(io<=h.ds)throw new Error('zona vacia');
+          var dp=h.ds,tot=0,tb=[];
+          while(tot<h.size){
+          var want=Math.min(131072,h.size-tot);
+          var d=lz4dec(u8.subarray(dp,Math.min(io,dp+want+512)),want);
+          if(d.length!==want)throw new Error('corte en '+dp+': '+d.length+'/'+want);
+          tb.push({us:want,cs:d.used,f:0x40});
+          dp+=d.used;tot+=want;
+          if(dp>io)throw new Error('desborda '+dp+'>'+io)}
+          var gap=io-dp;
+          if(gap<0||gap>15)throw new Error('resto '+gap);
+          return {tb:tb,ds:h.ds,off:io,src:'paseo',score:gap}}
           function findTable(u8,h){
           var len=u8.length,dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
           var lo=Math.max(h.ds+1,len-1024),best=null;
@@ -271,7 +285,7 @@ jobs:
           var n=dv.getUint32(p+16,true);
           if(n>0&&n<400&&p+20+n*10<=len){
           var tb=entriesOf(dv,p+16,n),sc=scoreOf(tb,o,h.ds,h.size);
-          if(sc!==null&&(!best||sc<best.score))best={tb:tb,ds:h.ds,off:o,nPos:p+16,src:'crudo',score:sc}}}
+          if(sc!==null&&(!best||sc<best.score))best={tb:tb,ds:h.ds,off:o,src:'crudo',score:sc}}}
           try{var d=lz4dec(u8.subarray(o,Math.min(len,o+2400)),h.ubi);
           if(d.length>=20){
           var ddv=new DataView(d.buffer,d.byteOffset,d.byteLength);
@@ -279,14 +293,16 @@ jobs:
           var n2=ddv.getUint32(k2+16,true);
           if(n2>0&&n2<400&&k2+20+n2*10<=d.length){
           var tb2=entriesOf(ddv,k2+16,n2),sc2=scoreOf(tb2,o,h.ds,h.size);
-          if(sc2!==null&&(!best||sc2<best.score))best={tb:tb2,ds:h.ds,off:o,nPos:k2+16,src:'lz4',score:sc2}}}}
+          if(sc2!==null&&(!best||sc2<best.score))best={tb:tb2,ds:h.ds,off:o,src:'lz4',score:sc2}}}}
           }catch(e){}}
           return best}
           function readTable(u8){
           var c=pickHdr(u8);
           if(!c.length)throw new Error('cabecera no valida');
-          for(var i=0;i<c.length;i++){var f=findTable(u8,c[i]);if(f)return f}
-          throw new Error('tabla no encontrada')}
+          var err='';
+          for(var i=0;i<c.length;i++){try{return walk(u8,c[i])}catch(e){err=e.message}}
+          for(var j=0;j<c.length;j++){var f=findTable(u8,c[j]);if(f)return f}
+          throw new Error('sin tabla: '+err)}
           function decBlocks(u8,tb,dataStart){
           var dp=dataStart,parts=[],tot=0;
           for(var j=0;j<tb.length;j++){
@@ -399,11 +415,12 @@ jobs:
           var t='len='+ORIG.length+'\n';
           try{var c=pickHdr(ORIG);
           c.forEach(function(h){t+='hdr le='+h.le+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ds='+h.ds+'\n';
+          try{var w=walk(ORIG,h);
+          var su=0;for(var i=0;i<w.tb.length;i++)su+=w.tb[i].us;
+          t+='PASEO OK n='+w.tb.length+' sumus='+su+'\n'}
+          catch(e){t+='paseo: '+e.message+'\n'}
           var f=findTable(ORIG,h);
-          if(f){t+='MEJOR src='+f.src+' off='+f.off+' nPos='+f.nPos+' n='+f.tb.length+' score='+f.score+'\n';
-          var su=0,sc=0;for(var i=0;i<f.tb.length;i++){su+=f.tb[i].us;sc+=f.tb[i].cs}
-          t+='sumus='+su+' sumcs='+sc+'\n'}
-          else t+='sin candidato\n'});
+          if(f)t+='busqueda src='+f.src+' off='+f.off+' n='+f.tb.length+'\n';else t+='busqueda: nada\n'});
           t+='FIN\n'+hx(ORIG,ORIG.length-1024,1024)}
           catch(e){t+='ERROR: '+e.message}
           $('#log').textContent=t};
@@ -601,7 +618,7 @@ jobs:
           cp mod.js Payload/HoloForge.app/
           chmod +x Payload/HoloForge.app/HoloForge
           zip -qry HoloForge.ipa Payload
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact/v4
         with:
           name: HoloForge-ipa
           path: HoloForge.ipa
