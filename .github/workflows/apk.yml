@@ -267,7 +267,8 @@ jobs:
           var dp=h.ds,tot=0,tb=[];
           while(tot<h.size){
           var want=Math.min(131072,h.size-tot);
-          var d=lz4dec(u8.subarray(dp,Math.min(io,dp+want+512)),want);
+          var d=lz4dec(u8.subarray(dp,Math.min(io,dp+want+1024)),want);
+          if(!d.used)throw new Error('parado en '+dp);
           if(d.length!==want)throw new Error('corte en '+dp+': '+d.length+'/'+want);
           tb.push({us:want,cs:d.used,f:0x40});
           dp+=d.used;tot+=want;
@@ -618,7 +619,7 @@ jobs:
           cp mod.js Payload/HoloForge.app/
           chmod +x Payload/HoloForge.app/HoloForge
           zip -qry HoloForge.ipa Payload
-      - uses: actions/upload-artifact/v4
+      - uses: actions/upload-artifact@v4
         with:
           name: HoloForge-ipa
           path: HoloForge.ipa
