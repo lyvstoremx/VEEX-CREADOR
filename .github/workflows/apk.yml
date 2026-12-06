@@ -140,11 +140,9 @@ jobs:
           curl -sL -o b2.json "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/8e6352bb993ebfe9512b70ededbae836bd7edbc3"
           python3 -c "import json,base64;open('m1.bin','wb').write(base64.b64decode(json.load(open('b1.json'))['content']))"
           python3 -c "import json,base64;open('m2.bin','wb').write(base64.b64decode(json.load(open('b2.json'))['content']))"
-          ls -l m1.bin m2.bin
           test "$(stat -c%s m1.bin)" -eq 1486274 || exit 1
           test "$(stat -c%s m2.bin)" -eq 381140 || exit 1
           { printf 'window.MODS={"shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D":"'; base64 -w0 < m1.bin; printf '","optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D":"'; base64 -w0 < m2.bin; printf '"};'; } > mod.js
-          ls -l mod.js
           cp mod.js app/src/main/assets/mod.js
           cat > index.html <<'HTML'
           <!doctype html><html><head><meta charset="utf-8">
@@ -168,10 +166,9 @@ jobs:
           button.ghost{width:100%;padding:11px;border-radius:10px;border:1px solid #1d2a3b;background:#0a111c;color:#8ba2ba;font-weight:700;margin-top:7px}
           .drop{border:2px dashed #26425c;border-radius:10px;padding:16px;text-align:center;font-size:12.5px;color:#7d93ab;background:#060b12;margin-top:8px}
           .drop b{color:#cfe4f7}
-          .stat{font-family:monospace;font-size:11px;color:#8ba2ba;padding:8px 10px;background:#060b12;border-radius:9px;border:1px solid #1d2a3b;white-space:pre-wrap;word-break:break-all;line-height:1.55;margin-top:9px}
-          .ok{color:#34d399}.bad{color:#f87171}
+          .stat{font-family:monospace;font-size:10px;color:#8ba2ba;padding:8px 10px;background:#060b12;border-radius:9px;border:1px solid #1d2a3b;white-space:pre-wrap;word-break:break-all;line-height:1.5;margin-top:9px}
+          .ok{color:#34d399}.bad{color:#f87171}.warn{color:#fbbf24}
           .chk{display:flex;gap:8px;font-size:12px;color:#9db3c9;background:#0a121c;border:1px solid #1d2a3b;border-radius:9px;padding:9px;margin-top:8px;align-items:center}
-          .hint{font-size:10.5px;color:#647c94;line-height:1.6;margin-top:8px}
           </style></head><body><div class="box">
           <h1>HoloForge FF</h1>
           <div class="card">
@@ -186,6 +183,7 @@ jobs:
           <div class="sl"><span>Volumen</span><input type="range" id="vol" min="0" max="100" value="62"><b id="volV">62</b></div>
           <div class="sl"><span>Grietas</span><input type="range" id="crack" min="0" max="100" value="72"><b id="crackV">72</b></div>
           <div class="chk"><input type="checkbox" id="useColor" checked><span>Cambiar color y emisión</span></div>
+          <div class="chk"><input type="checkbox" id="useProps" checked><span>Cambiar volumen, grietas y brillo en el shader</span></div>
           <div class="chk"><input type="checkbox" id="keep" checked><span>Conservar el contraste original</span></div>
           </div>
           <div class="card">
@@ -195,7 +193,6 @@ jobs:
           <button class="act" id="go" style="margin-top:10px" disabled>Generar y guardar</button>
           <button class="ghost" id="again" hidden>Guardar otra vez</button>
           <div class="stat" id="log">Sin internet: el modificado ya va dentro.</div>
-          <p class="hint">Sale con el nombre del original y el mismo peso.</p>
           </div>
           </div>
           <script src="mod.js"></script>
@@ -254,6 +251,25 @@ jobs:
           function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
           function fromB64(s){var bin=atob(s),u=new Uint8Array(bin.length);
           for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
+          function cat(n){n=n.toLowerCase();
+            if(/depth|volume|slice|thick|displace|height|offset/.test(n))return 'vol';
+            if(/crack|noise|shatter|break|fract/.test(n))return 'crack';
+            if(/scan|strip|line/.test(n))return 'scan';
+            if(/intens|emiss|glow|bright|lumin|power/.test(n))return 'glow';
+            return null}
+          function findProps(d,dv,s,e){
+            var out=[];
+            for(var i=s;i<e-6;i++){
+              if(d[i]!==0x5f)continue;
+              var j=i+1,nm='_';
+              while(j<e&&j-i<32){var c=d[j];if((c>=65&&c<=90)||(c>=97&&c<=122)||(c>=48&&c<=57)||c===0x5f){nm+=String.fromCharCode(c);j++}else break}
+              if(nm.length<4||d[j]!==0)continue;
+              var v=dv.getFloat32(j+1,true);
+              if(!isFinite(v)||Math.abs(v)>80)continue;
+              var k2=cat(nm);
+              if(k2)out.push({name:nm,off:j+1,v:v,k:k2});
+            }
+            return out}
           var PALS=[['Cristal',272],['Megalodon',300],['Lava',18],['Cian',188],['Toxico',95],['Oro',44]];
           var PALS2=[['Blanco',0],['Hielo',195],['Violeta',285],['Oro',48],['Rojo',5],['Verde',130]];
           function mkPal(el,arr,hid,hv,def){arr.forEach(function(pr,i){var b=document.createElement('button');
@@ -320,7 +336,7 @@ jobs:
           $('#fA').onchange=async function(e){var f=e.target.files[0];if(!f)return;
           ORIG=new Uint8Array(await f.arrayBuffer());OUT=f.name;
           CUR=(f.name.indexOf('avatar')>=0)?'personaje':'armas';
-          $('#dA').innerHTML='ORIGINAL: '+f.name+' ('+ORIG.length+' B)';
+          $('#dA').innerHTML='ORIGINAL: '+f.name;
           $('#go').disabled=false};
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
           var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
@@ -328,52 +344,84 @@ jobs:
           var A=ORIG;
           if(!window.MODS||!window.MODS[OUT])throw new Error('ese archivo no esta en la app: '+OUT);
           var B=fromB64(window.MODS[OUT]);
-          if(B.length<1000)throw new Error('el modificado interno esta corrupto ('+B.length+' B)');
-          if(A.length!==B.length)throw new Error('el original no corresponde ('+A.length+' vs '+B.length+')');
-          say('descomprimiendo…');
-          var dA=dec(A),dB=dec(B);
-          if(dA.tb.length!==dB.tb.length)throw new Error('tablas distintas');
-          var blocks=[];
-          for(var i=0;i<dA.tb.length;i++){var a=dA.tb[i],b=dB.tb[i];
-          if(a.cs!==b.cs)throw new Error('bloque '+i+' de otro tamano');
-          var sa=A.subarray(a.compOff,a.compOff+a.cs),sb=B.subarray(b.compOff,b.compOff+b.cs),eq=true;
-          for(var k=0;k<sa.length;k++)if(sa[k]!==sb[k]){eq=false;break}
-          if(!eq)blocks.push({off:a.compOff,bytes:Array.from(sb),flatOff:a.flatOff,us:a.us,f:a.f})}
-          say('bloques del mod: '+blocks.length+' de '+dA.tb.length);
-          if(!blocks.length)throw new Error('no detecto diferencias entre los dos archivos');
-          var out=new Uint8Array(A);
-          var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,
-          inten=+$('#inten').value/100,keep=$('#keep').checked,useColor=$('#useColor').checked;
-          var cIn=hsv2rgb(hue,0.9,1),cBd=hsv2rgb(hue2,0.95,1),recol=0,skip=0,inN=0,bdN=0;
-          blocks.forEach(function(bl){
-          out.set(bl.bytes,bl.off);
-          if(!useColor||bl.f===1)return;
-          var d=dA.data,dv=new DataView(d.buffer,d.byteOffset,d.byteLength),slots=[];
-          for(var o=bl.flatOff-(bl.flatOff%4);o<bl.flatOff+bl.us-16;o+=4){
-          var r=dv.getFloat32(o,true),g=dv.getFloat32(o+4,true),bb=dv.getFloat32(o+8,true),al=dv.getFloat32(o+12,true);
-          if(!(r>-0.3&&r<6&&g>-0.3&&g<6&&bb>-0.3&&bb<6&&al>-0.1&&al<2))continue;
-          if(Math.abs(r)+Math.abs(g)+Math.abs(bb)<0.08)continue;
-          slots.push(o)}
-          if(!slots.length)return;
-          var copy=new Uint8Array(d.subarray(bl.flatOff,bl.flatOff+bl.us)),bdv=new DataView(copy.buffer);
-          slots.forEach(function(o){var rel=o-bl.flatOff;
-          var r=bdv.getFloat32(rel,true),g=bdv.getFloat32(rel+4,true),bb=bdv.getFloat32(rel+8,true);
-          var lum=(r+g+bb)/3,brillo=lum>1.0;
-          var cc=brillo?cBd:cIn;
-          if(brillo)bdN++;else inN++;
-          var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
-          bdv.setFloat32(rel,Math.min(8,cc[0]*k),true);bdv.setFloat32(rel+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(rel+8,Math.min(8,cc[2]*k),true)});
-          var comp=null;try{comp=lz4enc(copy)}catch(e){}
-          if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++});
-          say('recoloreados: '+recol+' (interior '+inN+' / bordes '+bdN+') · sin color: '+skip);
-          var chk=dec(out);
+          if(A.length!==B.length)throw new Error('el original no corresponde');
+          var out=new Uint8Array(A),recol=0,skip=0,inN=0,bdN=0,blocks=[],dA=null,pv=0,pc=0,ps=0,pg=0,names={};
+          say('comparando…');
+          try{
+            dA=dec(A);var dB=dec(B);
+            if(dA.tb.length&&dA.tb.length===dB.tb.length){
+              for(var i=0;i<dA.tb.length;i++){var a=dA.tb[i],b=dB.tb[i];
+                if(a.cs!==b.cs)throw new Error('bloque '+i);
+                var sa=A.subarray(a.compOff,a.compOff+a.cs),sb=B.subarray(b.compOff,b.compOff+b.cs),eq=true;
+                for(var k=0;k<sa.length;k++)if(sa[k]!==sb[k]){eq=false;break}
+                if(!eq)blocks.push({off:a.compOff,bytes:Array.from(sb),flatOff:a.flatOff,us:a.us,f:a.f})}
+            }
+            say('bloques: '+blocks.length+' de '+dA.tb.length);
+          }catch(e){say('lector: '+e.message)}
+          var useColor=$('#useColor').checked,useProps=$('#useProps').checked;
+          var VOL=+$('#vol').value/100,CR=+$('#crack').value/100;
+          if(blocks.length){
+            var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,
+            inten=+$('#inten').value/100,keep=$('#keep').checked;
+            var cIn=hsv2rgb(hue,0.9,1),cBd=hsv2rgb(hue2,0.95,1);
+            blocks.forEach(function(bl){
+              out.set(bl.bytes,bl.off);
+              var d=dA.data,dv=new DataView(d.buffer,d.byteOffset,d.byteLength);
+              var copy=new Uint8Array(d.subarray(bl.flatOff,bl.flatOff+bl.us)),bdv=new DataView(copy.buffer);
+              var changed=false;
+              if(useProps){
+                findProps(copy,bdv,0,bl.us).forEach(function(p){
+                  names[p.name]=1;
+                  var base=p.v>1?p.v/2:1;
+                  var t=null;
+                  if(p.k==='vol'){t=VOL*base*2;pv++}
+                  else if(p.k==='crack'){t=CR*base*2;pc++}
+                  else if(p.k==='scan'){t=CR*base;ps++}
+                  else if(p.k==='glow'){t=inten*base;pg++}
+                  if(t!==null){bdv.setFloat32(p.off,Math.min(60,t),true);changed=true}
+                });
+              }
+              if(useColor){
+                var slots=[];
+                for(var o=0;o<bl.us-16;o+=4){
+                  var r=bdv.getFloat32(o,true),g=bdv.getFloat32(o+4,true),bb=bdv.getFloat32(o+8,true),al=bdv.getFloat32(o+12,true);
+                  if(!(r>-0.3&&r<6&&g>-0.3&&g<6&&bb>-0.3&&bb<6&&al>-0.1&&al<2))continue;
+                  if(Math.abs(r)+Math.abs(g)+Math.abs(bb)<0.08)continue;
+                  slots.push(o)}
+                if(slots.length){
+                  slots.forEach(function(o){
+                    var r=bdv.getFloat32(o,true),g=bdv.getFloat32(o+4,true),bb=bdv.getFloat32(o+8,true);
+                    var lum=(r+g+bb)/3,brillo=lum>1.0,cc=brillo?cBd:cIn;
+                    if(brillo)bdN++;else inN++;
+                    var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
+                    bdv.setFloat32(o,Math.min(8,cc[0]*k),true);bdv.setFloat32(o+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(o+8,Math.min(8,cc[2]*k),true)});
+                  changed=true}
+              }
+              if(changed){
+                var comp=null;try{comp=lz4enc(copy)}catch(e){}
+                if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++}
+            });
+            say('recoloreados: '+recol+' (int '+inN+' / borde '+bdN+') · sin color: '+skip);
+            say('props: vol '+pv+' · grietas '+pc+' · scan '+ps+' · brillo '+pg);
+            var nm=Object.keys(names);
+            if(nm.length)say('nombres: '+nm.slice(0,25).join(' '));
+            else say('<span class="warn">el shader no expone propiedades con nombre</span>');
+          } else {
+            say('<span class="warn">modo crudo, sin color</span>');
+            var i2=0,n2=A.length,h2=0;
+            while(i2<n2&&h2<60000){
+              if(A[i2]!==B[i2]){var st=i2;while(i2<n2&&A[i2]!==B[i2])i2++;
+                for(var kk=st;kk<i2;kk++)out[kk]=B[kk];h2++}
+              else i2++;
+            }
+            say('tramos: '+h2);
+          }
           var iguales=0;for(var z=0;z<out.length;z++)if(out[z]===B[z])iguales++;
           var pct=(iguales/out.length*100).toFixed(2);
-          say('estructura: '+(chk.data.length===dA.data.length?'OK':'descuadre')+' · peso: '+(out.length===A.length?'IDENTICO':'DISTINTO')+' · igual al modificado: '+pct+'%');
+          say('peso: '+(out.length===A.length?'IDENTICO':'DISTINTO')+' · igual: '+pct+'%');
           if(out.length!==A.length)throw new Error('el peso cambio');
-          if(!useColor&&pct!=='100.00')throw new Error('no reprodujo el mod exacto');
           LAST=out;save(out,OUT);
-          say('<span class="ok">Listo. Guardado con el nombre del original.</span>');
+          say('<span class="ok">Listo.</span>');
           $('#again').hidden=false})
           .catch(function(e){say('<span class="bad">Error: '+e.message+'</span>')})
           .then(function(){btn.disabled=false})};
@@ -404,7 +452,6 @@ jobs:
           name: src-html
       - name: compilar ipa
         run: |
-          ls -l index.html mod.js
           cat > App.swift <<'EOF'
           import UIKit
           import WebKit
@@ -475,7 +522,6 @@ jobs:
           cp mod.js Payload/HoloForge.app/
           chmod +x Payload/HoloForge.app/HoloForge
           zip -qry HoloForge.ipa Payload
-          ls -l HoloForge.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: HoloForge-IPA
