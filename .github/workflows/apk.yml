@@ -235,14 +235,15 @@ jobs:
           var unity=rd(),rev=rd();p+=8;
           var cbi=dv.getUint32(p,false);p+=4;var ubi=dv.getUint32(p,false);p+=4;
           var flags=dv.getUint32(p,false);p+=4;
-          if(flags&0x80)p=u8.length-cbi;
-          return {ver:ver,unity:unity,rev:rev,cbi:cbi,ubi:ubi,ctype:flags&0x3f,start:p}}
-          function dec(u8){var h=parse(u8),bi=u8.subarray(h.start,h.start+h.cbi);
+          var hdrEnd=p,biStart=p;
+          if(flags&0x80)biStart=u8.length-cbi;
+          return {ver:ver,unity:unity,rev:rev,cbi:cbi,ubi:ubi,ctype:flags&0x3f,biStart:biStart,hdrEnd:hdrEnd}}
+          function dec(u8){var h=parse(u8),bi=u8.subarray(h.biStart,h.biStart+h.cbi);
           if(h.ctype===2||h.ctype===3)bi=lz4dec(bi,h.ubi);else if(h.ctype===1)throw new Error('LZMA');
           var dv=new DataView(bi.buffer,bi.byteOffset,bi.byteLength),p=16,n=dv.getUint32(p,false);p+=4;
           var tb=[];
           for(var i=0;i<n;i++){var us=dv.getUint32(p,false);p+=4;var cs=dv.getUint32(p,false);p+=4;var f=dv.getUint16(p,false);p+=2;tb.push({us:us,cs:cs,f:f&0x3f})}
-          var dp=h.start+h.cbi,parts=[],tot=0;
+          var dp=h.hdrEnd,parts=[],tot=0;
           for(var j=0;j<tb.length;j++){var b=tb[j],co=dp,ch=u8.subarray(dp,dp+b.cs);dp+=b.cs;
           var d2;
           if(b.f===0)d2=ch;else if(b.f===2||b.f===3)d2=lz4dec(ch,b.us);else throw new Error('LZMA');
@@ -338,7 +339,8 @@ jobs:
           var sa=A.subarray(a.compOff,a.compOff+a.cs),sb=B.subarray(b.compOff,b.compOff+b.cs),eq=true;
           for(var k=0;k<sa.length;k++)if(sa[k]!==sb[k]){eq=false;break}
           if(!eq)blocks.push({off:a.compOff,bytes:Array.from(sb),flatOff:a.flatOff,us:a.us,f:a.f})}
-          say('bloques del mod: '+blocks.length);
+          say('bloques del mod: '+blocks.length+' de '+dA.tb.length);
+          if(!blocks.length)throw new Error('no detecto diferencias entre los dos archivos');
           var out=new Uint8Array(A);
           var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,
           inten=+$('#inten').value/100,keep=$('#keep').checked,useColor=$('#useColor').checked;
