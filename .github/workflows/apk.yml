@@ -136,12 +136,15 @@ jobs:
             }
           }
           EOF
-          curl -sL -o b1.json "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/b216d1feadb9fac4aa2af1e07b3f9f419e01ddf4"
-          curl -sL -o b2.json "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/8e6352bb993ebfe9512b70ededbae836bd7edbc3"
-          python3 -c "import json,base64;open('m1.bin','wb').write(base64.b64decode(json.load(open('b1.json'))['content']))"
-          python3 -c "import json,base64;open('m2.bin','wb').write(base64.b64decode(json.load(open('b2.json'))['content']))"
-          test "$(stat -c%s m1.bin)" -eq 1486274 || exit 1
-          test "$(stat -c%s m2.bin)" -eq 381140 || exit 1
+          fetch(){ for i in 1 2 3 4 5 6; do
+            code=$(curl -sL -w '%{http_code}' -H "Accept: application/vnd.github.raw" -o "$2" "$1")
+            [ "$code" = "200" ] && return 0
+            echo "  intento $i HTTP $code"; sleep 6
+          done; return 1; }
+          fetch "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/b216d1feadb9fac4aa2af1e07b3f9f419e01ddf4" m1.bin || { echo "FALLO blob1"; head -c 400 m1.bin; exit 1; }
+          fetch "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/8e6352bb993ebfe9512b70ededbae836bd7edbc3" m2.bin || { echo "FALLO blob2"; head -c 400 m2.bin; exit 1; }
+          test "$(stat -c%s m1.bin)" -eq 1486274 || { echo "m1 mide $(stat -c%s m1.bin)"; exit 1; }
+          test "$(stat -c%s m2.bin)" -eq 381140 || { echo "m2 mide $(stat -c%s m2.bin)"; exit 1; }
           { printf 'window.MODS={"shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D":"'; base64 -w0 < m1.bin; printf '","optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D":"'; base64 -w0 < m2.bin; printf '"};'; } > mod.js
           cp mod.js app/src/main/assets/mod.js
           cat > index.html <<'HTML'
