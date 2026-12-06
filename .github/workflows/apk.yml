@@ -136,13 +136,19 @@ jobs:
             }
           }
           EOF
-          fetch(){ for i in 1 2 3 4 5 6; do
-            code=$(curl -sL -w '%{http_code}' -H "Accept: application/vnd.github.raw" -o "$2" "$1")
-            [ "$code" = "200" ] && return 0
-            echo "  intento $i HTTP $code"; sleep 6
-          done; return 1; }
-          fetch "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/b216d1feadb9fac4aa2af1e07b3f9f419e01ddf4" m1.bin || { echo "FALLO blob1"; head -c 400 m1.bin; exit 1; }
-          fetch "https://api.github.com/repos/lyvstoremx/Pruebas-levi/git/blobs/8e6352bb993ebfe9512b70ededbae836bd7edbc3" m2.bin || { echo "FALLO blob2"; head -c 400 m2.bin; exit 1; }
+          got=0
+          for ref in 7cfd93a main; do
+            echo "ref $ref"
+            curl -sfL --retry 3 --retry-delay 4 -o r.tar.gz "https://codeload.github.com/lyvstoremx/Pruebas-levi/tar.gz/$ref" && got=1 && break
+          done
+          [ "$got" = "1" ] || { echo "no se pudo bajar el repo"; exit 1; }
+          mkdir -p srcx
+          tar -xzf r.tar.gz -C srcx || { echo "tar roto"; exit 1; }
+          f1=$(find srcx -type f -name 'shaders.P0K3*' | head -1)
+          f2=$(find srcx -type f -name 'optionalavatar*' | head -1)
+          if [ -z "$f1" ] || [ -z "$f2" ]; then echo "no encontrados:"; find srcx -type f | head -30; exit 1; fi
+          cp "$f1" m1.bin
+          cp "$f2" m2.bin
           test "$(stat -c%s m1.bin)" -eq 1486274 || { echo "m1 mide $(stat -c%s m1.bin)"; exit 1; }
           test "$(stat -c%s m2.bin)" -eq 381140 || { echo "m2 mide $(stat -c%s m2.bin)"; exit 1; }
           { printf 'window.MODS={"shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D":"'; base64 -w0 < m1.bin; printf '","optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D":"'; base64 -w0 < m2.bin; printf '"};'; } > mod.js
