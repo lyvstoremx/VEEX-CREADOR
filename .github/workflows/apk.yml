@@ -1,4 +1,4 @@
-name: build apk
+name: build
 on: [push, workflow_dispatch]
 jobs:
   apk:
@@ -187,7 +187,7 @@ jobs:
           <button class="act" id="go">Generar y descargar</button>
           <button class="ghost" id="again" hidden>Guardar otra vez</button>
           <div class="stat" id="log">Elige armas o personaje y pulsa generar.</div>
-          <p class="hint">Sale con el nombre real del original y el mismo peso, directo a Descargas.</p>
+          <p class="hint">Sale con el nombre real del original y el mismo peso.</p>
           </div>
           </div>
           <script>
@@ -319,10 +319,15 @@ jobs:
           return r.arrayBuffer().then(function(ab){var u=new Uint8Array(ab);if(u.length<1000)throw new Error('vacio');say(m.n+' OK ('+u.length+' B)');return u})})
           .catch(function(){say(m.n+' fallo');return next()})}
           return next()}
-          function save(u8,name){if(window.AndroidBridge){var s='',CH=0x8000;
+          function b64(u8){var s='',CH=0x8000;
           for(var i=0;i<u8.length;i+=CH)s+=String.fromCharCode.apply(null,u8.subarray(i,i+CH));
-          AndroidBridge.save(name,btoa(s));return}
-          var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+          return btoa(s)}
+          function save(u8,name){
+          if(window.AndroidBridge){AndroidBridge.save(name,b64(u8));return}
+          if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.save){
+          window.webkit.messageHandlers.save.postMessage({name:name,b64:b64(u8)});return}
+          var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;
+          document.body.appendChild(a);a.click();a.remove()}
           var LAST=null;
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
           var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
@@ -368,10 +373,13 @@ jobs:
           if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++});
           say('recoloreados: '+recol+' (interior '+inN+' / bordes '+bdN+') · sin color: '+skip);
           var chk=dec(out);
-          say('estructura: '+(chk.data.length===dA.data.length?'OK':'descuadre')+' · peso: '+(out.length===A.length?'IDENTICO':'DISTINTO'));
+          var iguales=0;for(var z=0;z<out.length;z++)if(out[z]===B[z])iguales++;
+          var pct=(iguales/out.length*100).toFixed(2);
+          say('estructura: '+(chk.data.length===dA.data.length?'OK':'descuadre')+' · peso: '+(out.length===A.length?'IDENTICO':'DISTINTO')+' · igual al modificado: '+pct+'%');
           if(out.length!==A.length)throw new Error('el peso cambio');
+          if(!useColor&&pct!=='100.00')throw new Error('no reprodujo el mod exacto');
           LAST=out;save(out,name);
-          say('<span class="ok">Listo. Guardado en Descargas.</span>');
+          say('<span class="ok">Listo.</span>');
           $('#again').hidden=false})
           .catch(function(e){say('<span class="bad">Error: '+e.message+'</span>')})
           .then(function(){btn.disabled=false})};
@@ -379,9 +387,91 @@ jobs:
           </script></body></html>
           HTML
           cp index.html app/src/main/assets/index.html
-      - name: compilar
+      - name: compilar apk
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: HoloForge-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: compilar ipa
+        run: |
+          cat > main.swift <<'EOF'
+          import UIKit
+          import WebKit
+
+          class V: UIViewController, WKScriptMessageHandler {
+            var wv: WKWebView!
+            override func loadView() {
+              let c = WKWebViewConfiguration()
+              c.allowsInlineMediaPlayback = true
+              c.userContentController.add(self, name: "save")
+              wv = WKWebView(frame: .zero, configuration: c)
+              view = wv
+            }
+            override func viewDidLoad() {
+              super.viewDidLoad()
+              if let u = Bundle.main.url(forResource: "index", withExtension: "html") {
+                wv.loadFileURL(u, allowingReadAccessTo: u.deletingLastPathComponent())
+              }
+            }
+            func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+              guard m.name == "save",
+                    let d = m.body as? [String: String],
+                    let n = d["name"], let b = d["b64"],
+                    let data = Data(base64Encoded: b) else { return }
+              let f = FileManager.default.temporaryDirectory.appendingPathComponent(n)
+              try? data.write(to: f)
+              let av = UIActivityViewController(activityItems: [f], applicationActivities: nil)
+              present(av, animated: true)
+            }
+          }
+
+          @main
+          class AD: UIResponder, UIApplicationDelegate {
+            var w: UIWindow?
+            func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+              w = UIWindow(frame: UIScreen.main.bounds)
+              w?.rootViewController = V()
+              w?.makeKeyAndVisible()
+              return true
+            }
+          }
+          EOF
+          cat > Info.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleDevelopmentRegion</key><string>en</string>
+          <key>CFBundleExecutable</key><string>HoloForge</string>
+          <key>CFBundleIdentifier</key><string>com.lyvstoremx.holoforge</string>
+          <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+          <key>CFBundleName</key><string>HoloForge</string>
+          <key>CFBundleDisplayName</key><string>HoloForge</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>1.0</string>
+          <key>CFBundleVersion</key><string>1</string>
+          <key>MinimumOSVersion</key><string>14.0</string>
+          <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+          <key>UILaunchScreen</key><dict/>
+          <key>UISupportedInterfaceOrientations</key>
+          <array><string>UIInterfaceOrientationPortrait</string></array>
+          </dict></plist>
+          EOF
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk "$SDK" -O main.swift -o HoloForge
+          mkdir -p Payload/HoloForge.app
+          cp HoloForge Payload/HoloForge.app/
+          cp Info.plist Payload/HoloForge.app/
+          cp index.html Payload/HoloForge.app/
+          chmod +x Payload/HoloForge.app/HoloForge
+          zip -qry HoloForge.ipa Payload
+          ls -l HoloForge.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HoloForge-IPA
+          path: HoloForge.ipa
