@@ -213,19 +213,21 @@ jobs:
           for(var j=0;j<ml;j++)dst[d++]=dst[m++];
           if(d>=maxOut)break}
           var r=dst.subarray(0,d);r.used=s;return r}
-          function lz4enc(src){var cap=src.length+(src.length>>5)+64,dst=new Uint8Array(cap),hash=new Int32Array(4096).fill(-1),s=0,d=0,anchor=0;
-          function H(v){return (Math.imul(v,2654435761)>>>20)&4095}
-          function putLen(t,lit){if(lit>=15){dst[t]=0xf0;var l=lit-15;while(l>=255){dst[d++]=255;l-=255}dst[d++]=l}else dst[t]=lit<<4}
-          while(s+12<src.length){var v=src[s]|(src[s+1]<<8)|(src[s+2]<<16)|(src[s+3]<<24),h=H(v),ref=hash[h];hash[h]=s;
-          if(ref>=0&&s-ref<65536&&src[ref]===src[s]&&src[ref+1]===src[s+1]&&src[ref+2]===src[s+2]&&src[ref+3]===src[s+3]){
+          function lz4enc(src){var cap=src.length+(src.length>>4)+1024,dst=new Uint8Array(cap),hash=new Int32Array(65536).fill(-1),s=0,d=0,anchor=0;
+          function H(p){return (Math.imul(src[p]|(src[p+1]<<8)|(src[p+2]<<16),2654435761)>>>16)&0xffff}
+          function put(t,l){if(l>=15){dst[t]=0xf0;var q=l-15;while(q>=255){dst[d++]=255;q-=255}dst[d++]=q}else dst[t]=l<<4}
+          while(s+4<src.length){var h=H(s),ref=hash[h];hash[h]=s;
+          if(ref>=0&&s-ref<65535&&src[ref]===src[s]&&src[ref+1]===src[s+1]&&src[ref+2]===src[s+2]&&src[ref+3]===src[s+3]){
           var len=4;while(s+len<src.length&&src[ref+len]===src[s+len]&&len<65535)len++;
-          var t=d++;putLen(t,s-anchor);
-          for(var i=0;i<s-anchor;i++)dst[d++]=src[anchor+i];
+          var t=d++;put(t,s-anchor);
+          for(var q=0;q<s-anchor;q++)dst[d++]=src[anchor+q];
           dst[d++]=(s-ref)&255;dst[d++]=(s-ref)>>8;
           var ml=len-4;
-          if(ml>=15){dst[t]|=15;var l2=ml-15;while(l2>=255){dst[d++]=255;l2-=255}dst[d++]=l2}else dst[t]|=ml;
-          s+=len;anchor=s}else s++}
-          var t2=d++;putLen(t2,src.length-anchor);
+          if(ml>=15){dst[t]|=15;var z=ml-15;while(z>=255){dst[d++]=255;z-=255}dst[d++]=z}else dst[t]|=ml;
+          var e=s+len;
+          for(var p2=s+1;p2<e&&p2+4<src.length;p2++)hash[H(p2)]=p2;
+          s=e;anchor=s}else s++}
+          var t2=d++;put(t2,src.length-anchor);
           for(var k=anchor;k<src.length;k++)dst[d++]=src[k];
           return dst.subarray(0,d)}
           function parseHdr(u8,le){
@@ -391,85 +393,62 @@ jobs:
           if(!window.MODS||!window.MODS[OUT])throw new Error('ese archivo no esta en la app: '+OUT);
           var B=fromB64(window.MODS[OUT]);
           if(A.length!==B.length)throw new Error('el original no corresponde');
-          var out=new Uint8Array(A),recol=0,skip=0,inN=0,bdN=0,nuN=0,blocks=[],dA=null,pv=0,pc=0,ps=0,pg=0,names={};
           say('comparando…');
-          dA=dec(A);var dB=dec(B);
-          if(dA.tb.length!==dB.tb.length)throw new Error('tablas de distinto tamano');
-          for(var i=0;i<dA.tb.length;i++){
-          var a=dA.tb[i],b=dB.tb[i];
-          if(a.cs!==b.cs||a.us!==b.us)throw new Error('bloque '+i+' no coincide');
-          var sa=A.subarray(a.compOff,a.compOff+a.cs),sb=B.subarray(b.compOff,b.compOff+b.cs),eq=true;
-          for(var k=0;k<sa.length;k++)if(sa[k]!==sb[k]){eq=false;break}
-          if(!eq)blocks.push({off:a.compOff,bytes:Array.from(sb),flatOff:a.flatOff,us:a.us,f:a.f})}
-          say('bloques: '+blocks.length+' de '+dA.tb.length);
+          var dA=dec(A),dB=dec(B);
+          if(dA.tb.length!==dB.tb.length)throw new Error('estructura distinta');
+          var g=dA.tb[0];
+          if(g.us!==dB.tb[0].us)throw new Error('descomprimido distinto');
+          var mod=new Uint8Array(dA.data),L=mod.length,diffs=[],i=0;
+          while(i<L){
+            if(dA.data[i]!==dB.data[i]){var st=i;
+              while(i<L&&dA.data[i]!==dB.data[i]&&i-st<8192)i++;
+              mod.set(dB.data.subarray(st,i),st);diffs.push([st,i])}
+            else i++}
+          say('tramos distintos: '+diffs.length);
           var useColor=$('#useColor').checked,useProps=$('#useProps').checked;
           var VOL=+$('#vol').value/100,CR=+$('#crack').value/100;
-          if(blocks.length){
-            var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,hue3=+$('#hue3').value/360,
-            inten=+$('#inten').value/100,keep=$('#keep').checked;
-            var cL=hsv2rgb(hue,0.9,1),cB=hsv2rgb(hue2,0.95,1),cN=hsv2rgb(hue3,0.95,1);
-            blocks.forEach(function(bl){
-              out.set(bl.bytes,bl.off);
-              var d=dA.data,dv=new DataView(d.buffer,d.byteOffset,d.byteLength);
-              var copy=new Uint8Array(d.subarray(bl.flatOff,bl.flatOff+bl.us)),bdv=new DataView(copy.buffer);
-              var changed=false;
-              if(useProps){
-                findProps(copy,bdv,0,bl.us).forEach(function(p){
-                  names[p.name]=1;
-                  var base=p.v>1?p.v/2:1,t=null;
-                  if(p.k==='vol'){t=VOL*base*2;pv++}
-                  else if(p.k==='crack'){t=CR*base*2;pc++}
-                  else if(p.k==='scan'){t=CR*base;ps++}
-                  else if(p.k==='glow'){t=inten*base;pg++}
-                  if(t!==null){bdv.setFloat32(p.off,Math.min(60,t),true);changed=true}
-                });
-              }
-              if(useColor){
-                var slots=[];
-                for(var o=0;o<bl.us-16;o+=4){
-                  var r=bdv.getFloat32(o,true),g=bdv.getFloat32(o+4,true),bb=bdv.getFloat32(o+8,true),al=bdv.getFloat32(o+12,true);
-                  if(!(r>-0.3&&r<6&&g>-0.3&&g<6&&bb>-0.3&&bb<6&&al>-0.1&&al<2))continue;
-                  if(Math.abs(r)+Math.abs(g)+Math.abs(bb)<0.08)continue;
-                  slots.push(o)}
-                if(slots.length){
-                  slots.forEach(function(o){
-                    var r=bdv.getFloat32(o,true),g=bdv.getFloat32(o+4,true),bb=bdv.getFloat32(o+8,true);
-                    var lum=(r+g+bb)/3;
-                    var esNucleo=(r>g*1.5&&r>bb*1.5);
-                    var cc=esNucleo?cN:(lum>1.0?cB:cL);
-                    if(esNucleo)nuN++;else if(lum>1.0)bdN++;else inN++;
-                    var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
-                    bdv.setFloat32(o,Math.min(8,cc[0]*k),true);bdv.setFloat32(o+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(o+8,Math.min(8,cc[2]*k),true)});
-                  changed=true}
-              }
-              if(changed){
-                var comp=null;try{comp=lz4enc(copy)}catch(e){}
-                if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++
-              }
-            });
-            say('recoloreados: '+recol+' (línea '+inN+' / borde '+bdN+' / núcleo '+nuN+') · sin color: '+skip);
-            say('props: vol '+pv+' · grietas '+pc+' · scan '+ps+' · brillo '+pg);
-            var nm=Object.keys(names);
-            if(nm.length)say('nombres: '+nm.slice(0,20).join(' '));
-          } else {
-            say('<span class="warn">modo crudo, sin color</span>');
-            var i2=0,n2=A.length,h2=0;
-            while(i2<n2&&h2<60000){
-              if(A[i2]!==B[i2]){var st=i2;while(i2<n2&&A[i2]!==B[i2])i2++;
-                for(var kk=st;kk<i2;kk++)out[kk]=B[kk];h2++}
-              else i2++;
+          var mv=new DataView(mod.buffer);
+          var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,hue3=+$('#hue3').value/360,
+          inten=+$('#inten').value/100,keep=$('#keep').checked;
+          var cL=hsv2rgb(hue,0.9,1),cB=hsv2rgb(hue2,0.95,1),cN=hsv2rgb(hue3,0.95,1);
+          var inN=0,bdN=0,nuN=0,pv=0,pc=0,ps=0,pg=0,names={};
+          diffs.forEach(function(r){
+            var s0=Math.max(0,r[0]-16),e0=Math.min(L,r[1]+16);
+            if(useProps){
+              findProps(mod,mv,s0,e0).forEach(function(p){
+                names[p.name]=1;
+                var base=p.v>1?p.v/2:1,t=null;
+                if(p.k==='vol'){t=VOL*base*2;pv++}
+                else if(p.k==='crack'){t=CR*base*2;pc++}
+                else if(p.k==='scan'){t=CR*base;ps++}
+                else if(p.k==='glow'){t=inten*base;pg++}
+                if(t!==null)mv.setFloat32(p.off,Math.min(60,t),true)});
             }
-            say('tramos: '+h2);
-          }
+            if(useColor){
+              for(var o=s0;o+16<=e0;o+=4){
+                var r0=mv.getFloat32(o,true),g0=mv.getFloat32(o+4,true),b0=mv.getFloat32(o+8,true),a0=mv.getFloat32(o+12,true);
+                if(!(r0>-0.3&&r0<6&&g0>-0.3&&g0<6&&b0>-0.3&&b0<6&&a0>-0.1&&a0<2))continue;
+                if(Math.abs(r0)+Math.abs(g0)+Math.abs(b0)<0.08)continue;
+                var lum=(r0+g0+b0)/3,nu=(r0>g0*1.5&&r0>b0*1.5),cc=nu?cN:(lum>1?cB:cL);
+                if(nu)nuN++;else if(lum>1)bdN++;else inN++;
+                var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
+                mv.setFloat32(o,Math.min(8,cc[0]*k),true);mv.setFloat32(o+4,Math.min(8,cc[1]*k),true);mv.setFloat32(o+8,Math.min(8,cc[2]*k),true)}
+            }
+          });
+          say('colores: línea '+inN+' / borde '+bdN+' / núcleo '+nuN+' · props vol '+pv+' grietas '+pc+' scan '+ps+' brillo '+pg);
+          var nm=Object.keys(names);
+          if(nm.length)say('nombres: '+nm.slice(0,20).join(' '));
+          var comp=lz4enc(mod);
+          say('comprimido: '+comp.length+' / '+g.cs+' (margen '+(g.cs-comp.length)+')');
+          if(comp.length>g.cs)throw new Error('no cabe por '+(comp.length-g.cs));
+          var out=new Uint8Array(A);
+          out.set(comp,g.compOff);
+          out.fill(0,g.compOff+comp.length,g.compOff+g.cs);
           var iguales=0;for(var z=0;z<out.length;z++)if(out[z]===B[z])iguales++;
-          var pct=(iguales/out.length*100).toFixed(2);
-          say('peso: '+(out.length===A.length?'IDENTICO':'DISTINTO')+' · igual: '+pct+'%');
-          if(out.length!==A.length)throw new Error('el peso cambio');
-          if(!useColor&&!useProps&&pct!=='100.00')throw new Error('no reprodujo el modificado');
+          say('igual al modificado: '+(iguales/out.length*100).toFixed(2)+'%');
           var chk=dec(out);
-          if(chk.tb.length!==dA.tb.length)throw new Error('salida: tabla distinta');
-          for(var q=0;q<chk.tb.length;q++)if(chk.tb[q].us!==dA.tb[q].us)throw new Error('salida: bloque '+q);
-          say('salida: se vuelve a abrir OK ('+chk.tb.length+' bloques)');
+          if(chk.tb[0].cs!==g.cs)throw new Error('salida: comprimido '+chk.tb[0].cs);
+          say('salida: se vuelve a abrir OK');
           LAST=out;save(out,OUT);
           say('<span class="ok">Listo.</span>');
           $('#again').hidden=false})
