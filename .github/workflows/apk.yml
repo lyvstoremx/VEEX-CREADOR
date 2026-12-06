@@ -15,7 +15,6 @@ jobs:
       - name: proyecto
         run: |
           mkdir -p app/src/main/java/ff/holo/forge app/src/main/assets
-          cp index.html app/src/main/assets/index.html
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -148,9 +147,10 @@ jobs:
           .segs{display:flex;gap:6px;margin-bottom:11px}
           .segs button{flex:1;padding:11px 6px;font-size:12px;font-weight:800;border-radius:10px;border:1px solid #1d2a3b;background:#0a111c;color:#7d93ab}
           .segs button.on{border-color:#22d3ee;background:#0d3746;color:#7ee7f7}
-          .pals{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:11px}
+          .pals{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:8px}
           .pals button{aspect-ratio:1;border-radius:10px;border:2px solid transparent}
           .pals button.on{border-color:#fff}
+          .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:#647c94;margin:6px 0 4px;font-weight:800}
           .sl{display:grid;grid-template-columns:80px 1fr 40px;gap:8px;align-items:center;margin-bottom:8px;font-size:11px;color:#8ba2ba}
           .sl b{color:#22d3ee;text-align:right;font-family:monospace}
           input[type=range]{-webkit-appearance:none;height:4px;background:#1b2c3d;border-radius:9px;width:100%}
@@ -171,8 +171,12 @@ jobs:
           <button id="tPer">PERSONAJE</button>
           </div>
           <canvas id="cv" width="660" height="240"></canvas>
+          <div class="lbl">Color interior</div>
           <div class="pals" id="pals"></div>
           <div class="sl"><span>Matiz</span><input type="range" id="hue" min="0" max="360" value="272"><b id="hueV">272</b></div>
+          <div class="lbl">Color de bordes</div>
+          <div class="pals" id="pals2"></div>
+          <div class="sl"><span>Borde</span><input type="range" id="hue2" min="0" max="360" value="188"><b id="hue2V">188</b></div>
           <div class="sl"><span>Brillo</span><input type="range" id="inten" min="30" max="300" value="150"><b id="intenV">1.5</b></div>
           <div class="sl"><span>Volumen</span><input type="range" id="vol" min="0" max="100" value="62"><b id="volV">62</b></div>
           <div class="sl"><span>Grietas</span><input type="range" id="crack" min="0" max="100" value="72"><b id="crackV">72</b></div>
@@ -190,8 +194,8 @@ jobs:
           var $=function(s){return document.querySelector(s)};
           var C='3b33a855b934024c5c7d418add4258e058ad9679';
           var T={
-           armas:{n:'shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D',tipo:'arma'},
-           personaje:{n:'optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D',tipo:'per'}
+           armas:{n:'shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D'},
+           personaje:{n:'optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D'}
           };
           var CUR='armas',NAME=T.armas.n;
           function lz4dec(src,maxOut){var dst=new Uint8Array(maxOut),s=0,d=0;
@@ -245,12 +249,15 @@ jobs:
           return {hdr:h,tb:tb,data:data}}
           function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
           var PALS=[['Cristal',272],['Megalodon',300],['Lava',18],['Cian',188],['Toxico',95],['Oro',44]];
-          PALS.forEach(function(pr,i){var b=document.createElement('button');
-          b.style.background='linear-gradient(160deg,hsl('+pr[1]+',95%,70%),hsl('+pr[1]+',90%,30%))';
-          b.onclick=function(){document.querySelectorAll('.pals button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
-          $('#hue').value=pr[1];$('#hueV').textContent=pr[1];$('#inten').value=pr[1]===18?215:155;$('#intenV').textContent=($('#inten').value/100).toFixed(1)};
-          if(i===0)b.classList.add('on');$('#pals').appendChild(b)});
-          ['hue','inten','vol','crack'].forEach(function(id){$('#'+id).oninput=function(){$('#'+id+'V').textContent=id==='inten'?($('#'+id).value/100).toFixed(1):$('#'+id).value}});
+          var PALS2=[['Blanco',0],['Hielo',195],['Violeta',285],['Oro',48],['Rojo',5],['Verde',130]];
+          function mkPal(el,arr,hid,hv,def){arr.forEach(function(pr,i){var b=document.createElement('button');
+          b.style.background='linear-gradient(160deg,hsl('+pr[1]+',95%,72%),hsl('+pr[1]+',90%,32%))';
+          b.onclick=function(){document.querySelectorAll('#'+el+' button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
+          $(hid).value=pr[1];$(hv).textContent=pr[1]};
+          if(i===def)b.classList.add('on');$('#'+el).appendChild(b)})}
+          mkPal('pals',PALS,'#hue','#hueV',0);
+          mkPal('pals2',PALS2,'#hue2','#hue2V',1);
+          ['hue','hue2','inten','vol','crack'].forEach(function(id){$('#'+id).oninput=function(){$('#'+id+'V').textContent=id==='inten'?($('#'+id).value/100).toFixed(1):$('#'+id).value}});
           $('#tArm').onclick=function(){CUR='armas';NAME=T.armas.n;$('#tArm').classList.add('on');$('#tPer').classList.remove('on')};
           $('#tPer').onclick=function(){CUR='personaje';NAME=T.personaje.n;$('#tPer').classList.add('on');$('#tArm').classList.remove('on')};
           var cv=$('#cv'),cx=cv.getContext('2d'),seed=2027;
@@ -261,11 +268,12 @@ jobs:
           if(v<0.55)return 0.155-(v-0.30)*0.10;return 0.11-(v-0.55)*0.11}
           var t0=performance.now();
           function draw(){var w=cv.width,h=cv.height,now=(performance.now()-t0)/1000;
-          var hue=+$('#hue').value,inten=+$('#inten').value/100,vol=+$('#vol').value/100,crack=+$('#crack').value/100,on=$('#useColor').checked;
+          var hue=+$('#hue').value,hue2=+$('#hue2').value,inten=+$('#inten').value/100,
+          vol=+$('#vol').value/100,crack=+$('#crack').value/100,on=$('#useColor').checked;
           cx.fillStyle='#02060b';cx.fillRect(0,0,w,h);
           var ang=now*0.42;cx.save();cx.translate(w/2,h/2);
           var gl=cx.createRadialGradient(0,0,6,0,0,130);
-          gl.addColorStop(0,'hsla('+hue+',100%,55%,'+(0.25*inten)+')');gl.addColorStop(1,'transparent');
+          gl.addColorStop(0,'hsla('+hue+',100%,55%,'+(0.22*inten)+')');gl.addColorStop(1,'transparent');
           cx.fillStyle=gl;cx.beginPath();cx.arc(0,0,130,0,6.284);cx.fill();
           if(CUR==='armas'){
           SH_.slice().sort(function(a,b){return a.z-b.z}).forEach(function(s){
@@ -273,23 +281,23 @@ jobs:
           var py=(s.y-0.5)*180+Math.cos(ang*0.7+s.x*3)*vol*13;
           var sc=0.55+s.z*0.9,bw=s.w*235*sc,bh=s.h*140*sc;
           cx.save();cx.translate(px,py);cx.rotate(s.rot+Math.sin(now+s.z*4)*0.05);
-          cx.fillStyle='rgba(5,9,14,.88)';
+          cx.fillStyle=on?'hsla('+hue+',90%,14%,.9)':'rgba(5,9,14,.88)';
           cx.beginPath();cx.moveTo(-bw/2,bh/2);cx.lineTo(-bw*0.15,-bh/2);cx.lineTo(bw/2,-bh*0.2);cx.lineTo(bw*0.25,bh/2);cx.closePath();cx.fill();
           var lit=0.35+0.65*Math.abs(Math.sin(ang+s.z*3));
-          cx.strokeStyle=on?'hsla('+hue+',100%,'+(62+18*lit)+'%,'+Math.min(1,(0.3+0.55*lit)*inten)+')':'rgba(150,175,200,'+(0.2+0.4*lit)+')';
-          cx.lineWidth=1+s.z*1.4;cx.stroke();
-          if(crack>0&&s.z>0.45){cx.strokeStyle='hsla('+hue+',100%,82%,'+(0.5*crack)+')';cx.lineWidth=1;
+          cx.strokeStyle=on?'hsla('+hue2+',100%,'+(65+18*lit)+'%,'+Math.min(1,(0.35+0.55*lit)*inten)+')':'rgba(150,175,200,'+(0.2+0.4*lit)+')';
+          cx.lineWidth=1.2+s.z*1.6;cx.stroke();
+          if(crack>0&&s.z>0.45){cx.strokeStyle='hsla('+hue+',100%,80%,'+(0.55*crack)+')';cx.lineWidth=1;
           cx.beginPath();cx.moveTo(-bw*0.3,bh*0.3);cx.lineTo(bw*0.1,-bh*0.25);cx.lineTo(bw*0.35,bh*0.15);cx.stroke()}
           cx.restore()});
           } else {
           var sl=26;
           for(var i=0;i<sl;i++){var v=i/(sl-1),py=(v-0.5)*h*0.86,pr=perf(v)*h*0.52;
           var z=Math.cos(ang+v*1.9),par=Math.sin(ang*0.9+v*2.4)*vol*38*(v-0.4);
-          var a=(0.25+0.75*(0.5+0.5*z))*inten;
-          cx.strokeStyle=on?'hsla('+hue+',100%,'+(60+25*Math.abs(z))+'%,'+Math.min(1,a)+')':'rgba(150,175,200,'+(0.2+0.5*Math.abs(z))+')';
-          cx.lineWidth=1.1;
+          var a=(0.22+0.7*(0.5+0.5*z))*inten;
+          cx.strokeStyle=on?'hsla('+hue2+',100%,'+(62+22*Math.abs(z))+'%,'+Math.min(1,a)+')':'rgba(150,175,200,'+(0.2+0.5*Math.abs(z))+')';
+          cx.lineWidth=1.2;
           cx.beginPath();cx.ellipse(par,py,Math.max(1,pr*(0.5+0.5*Math.abs(z))),Math.max(1,pr*0.2),0,0,6.284);cx.stroke();
-          if(crack>0&&i%4===0){cx.strokeStyle='hsla('+hue+',100%,82%,'+(0.4*crack)+')';
+          if(crack>0&&i%4===0){cx.strokeStyle='hsla('+hue+',100%,78%,'+(0.4*crack)+')';
           cx.beginPath();cx.moveTo(par-pr*0.6,py);cx.lineTo(par+pr*0.5,py-pr*0.1);cx.stroke()}
           }}
           cx.restore();requestAnimationFrame(draw)}
@@ -335,8 +343,9 @@ jobs:
           if(!eq)blocks.push({off:a.compOff,bytes:Array.from(sb),flatOff:a.flatOff,us:a.us,f:a.f})}
           say('bloques del mod: '+blocks.length);
           var out=new Uint8Array(A);
-          var hue=+$('#hue').value/360,inten=+$('#inten').value/100,keep=$('#keep').checked,useColor=$('#useColor').checked;
-          var cc=hsv2rgb(hue,0.9,1),recol=0,skip=0;
+          var hue=+$('#hue').value/360,hue2=+$('#hue2').value/360,
+          inten=+$('#inten').value/100,keep=$('#keep').checked,useColor=$('#useColor').checked;
+          var cIn=hsv2rgb(hue,0.9,1),cBd=hsv2rgb(hue2,0.95,1),recol=0,skip=0,inN=0,bdN=0;
           blocks.forEach(function(bl){
           out.set(bl.bytes,bl.off);
           if(!useColor||bl.f===1)return;
@@ -350,11 +359,14 @@ jobs:
           var copy=new Uint8Array(d.subarray(bl.flatOff,bl.flatOff+bl.us)),bdv=new DataView(copy.buffer);
           slots.forEach(function(o){var rel=o-bl.flatOff;
           var r=bdv.getFloat32(rel,true),g=bdv.getFloat32(rel+4,true),bb=bdv.getFloat32(rel+8,true);
-          var lum=Math.max(0.18,Math.min(2.4,(r+g+bb)/3)),k=keep?lum*inten:inten;
+          var lum=(r+g+bb)/3,brillo=lum>1.0;
+          var cc=brillo?cBd:cIn;
+          if(brillo)bdN++;else inN++;
+          var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
           bdv.setFloat32(rel,Math.min(8,cc[0]*k),true);bdv.setFloat32(rel+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(rel+8,Math.min(8,cc[2]*k),true)});
           var comp=null;try{comp=lz4enc(copy)}catch(e){}
           if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++});
-          say('recoloreados: '+recol+' · sin color: '+skip);
+          say('recoloreados: '+recol+' (interior '+inN+' / bordes '+bdN+') · sin color: '+skip);
           var chk=dec(out);
           say('estructura: '+(chk.data.length===dA.data.length?'OK':'descuadre')+' · peso: '+(out.length===A.length?'IDENTICO':'DISTINTO'));
           if(out.length!==A.length)throw new Error('el peso cambio');
@@ -366,6 +378,7 @@ jobs:
           $('#again').onclick=function(){if(LAST)save(LAST,NAME)};
           </script></body></html>
           HTML
+          cp index.html app/src/main/assets/index.html
       - name: compilar
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
