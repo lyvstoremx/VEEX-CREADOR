@@ -262,12 +262,15 @@ jobs:
           if(h.size>u8.length*0.5&&h.size<u8.length*2)a.push(h)}}
           catch(e){}});
           return a.length?a:b}
-          function walk(u8,h){
+          function flat(u8,h){
           var io=u8.length-h.cbi;
           if(io<=h.ds)throw new Error('zona vacia');
-          var cap=(io-h.ds)*8+65536;
-          var d=lz4dec(u8.subarray(h.ds,io),cap);
+          var d=lz4dec(u8.subarray(h.ds,io),(io-h.ds)*8+65536);
           if(!d.length)throw new Error('vacio');
+          return d}
+          function walk(u8,h){
+          var io=u8.length-h.cbi;
+          var d=flat(u8,h);
           var gap=io-(h.ds+d.used);
           if(gap<0||gap>15)throw new Error('resto '+gap+' de '+d.length);
           return {tb:[{us:d.length,cs:d.used,f:0x40}],ds:h.ds,off:io,src:'unico',score:gap}}
@@ -403,15 +406,18 @@ jobs:
           var B=fromB64(window.MODS[OUT]);
           if(A.length!==B.length)throw new Error('el original no corresponde');
           say('comparando…');
-          var dA=dec(A),dB=dec(B);
-          if(dA.tb.length!==dB.tb.length)throw new Error('estructura distinta');
-          var g=dA.tb[0];
-          if(g.us!==dB.tb[0].us)throw new Error('descomprimido distinto');
-          var mod=new Uint8Array(dA.data),L=mod.length,diffs=[],i=0;
+          var hA=pickHdr(A)[0];
+          if(!hA)throw new Error('cabecera no valida');
+          var g=walk(A,hA).tb[0];
+          var flatA=flat(A,hA);
+          if(flatA.length!==g.us)throw new Error('original raro');
+          var flatB=flat(B,hA);
+          if(flatB.length!==g.us)throw new Error('modificado '+flatB.length+' / '+g.us);
+          var mod=new Uint8Array(flatA),L=mod.length,diffs=[],i=0;
           while(i<L){
-            if(dA.data[i]!==dB.data[i]){var st=i;
-              while(i<L&&dA.data[i]!==dB.data[i]&&i-st<8192)i++;
-              mod.set(dB.data.subarray(st,i),st);diffs.push([st,i])}
+            if(flatA[i]!==flatB[i]){var st=i;
+              while(i<L&&flatA[i]!==flatB[i]&&i-st<8192)i++;
+              mod.set(flatB.subarray(st,i),st);diffs.push([st,i])}
             else i++}
           say('tramos distintos: '+diffs.length);
           var useColor=$('#useColor').checked,useProps=$('#useProps').checked;
