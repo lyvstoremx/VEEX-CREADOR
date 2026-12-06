@@ -251,36 +251,37 @@ jobs:
           if(h.size>u8.length*0.5&&h.size<u8.length*2)a.push(h)}}
           catch(e){}});
           return a.length?a:b}
-          function parseEntries(dv,o,n){
-          var tb=[],p=o;
+          function entriesOf(dv,p,n){
+          var tb=[];
           for(var i=0;i<n;i++){var us=dv.getUint32(p,true);p+=4;var cs=dv.getUint32(p,true);p+=4;var f=dv.getUint16(p,true);p+=2;tb.push({us:us,cs:cs,f:f})}
           return tb}
-          function checkTab(tb,start,ds,size){
-          var sc=0,su=0;
-          for(var i=0;i<tb.length;i++){var b=tb[i];
-          if(!b.us||!b.cs||b.cs>size*2)return false;
-          sc+=b.cs;su+=b.us}
-          if(su!==size)return false;
-          var gap=start-ds-sc;
-          if(gap<0||gap>15)return false;
-          return true}
+          function scoreOf(tb,o,ds,size){
+          var su=0,sc=0;
+          for(var i=0;i<tb.length;i++){var b=tb[i];if(!b.us||!b.cs)return null;sc+=b.cs;su+=b.us}
+          var d=Math.abs(su-size);if(d>size*0.02)return null;
+          var gap=o-ds-sc;if(gap<-16||gap>32)return null;
+          return d+Math.abs(gap)}
           function findTable(u8,h){
           var len=u8.length,dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
-          var lo=Math.max(h.ds+1,len-1200),hi=len-16;
-          for(var o=lo;o<=hi;o++){
-          var tb=null;
-          if(o+20<=len){
-          var n=dv.getUint32(o+16,true);
-          if(n>0&&n<2000&&o+20+n*10<=len){
-          var t1=parseEntries(dv,o+16,n);
-          if(checkTab(t1,o,h.ds,h.size))tb=t1}}
-          if(!tb&&h.ctype){
-          try{var d=lz4dec(u8.subarray(o,Math.min(len,o+h.cbi+64)),h.ubi);
-          if(d.length===h.ubi){var t2=parseEntries(new DataView(d.buffer),16,d[16]|d[17]<<8|d[18]<<16|d[19]<<24);
-          if(t2.length&&checkTab(t2,o,h.ds,h.size))tb=t2}}
-          catch(e){}}
-          if(tb)return {tb:tb,ds:h.ds,off:o}}
-          return null}
+          var lo=Math.max(h.ds+1,len-1024),best=null;
+          for(var o=lo;o<=len-16;o++){
+          for(var k=0;k<=24;k++){
+          var p=o+k;
+          if(p+20>len)break;
+          var n=dv.getUint32(p+16,true);
+          if(n>0&&n<400&&p+20+n*10<=len){
+          var tb=entriesOf(dv,p+16,n),sc=scoreOf(tb,o,h.ds,h.size);
+          if(sc!==null&&(!best||sc<best.score))best={tb:tb,ds:h.ds,off:o,nPos:p+16,src:'crudo',score:sc}}}
+          try{var d=lz4dec(u8.subarray(o,Math.min(len,o+2400)),h.ubi);
+          if(d.length>=20){
+          var ddv=new DataView(d.buffer,d.byteOffset,d.byteLength);
+          for(var k2=0;k2<=48&&k2+20<=d.length;k2++){
+          var n2=ddv.getUint32(k2+16,true);
+          if(n2>0&&n2<400&&k2+20+n2*10<=d.length){
+          var tb2=entriesOf(ddv,k2+16,n2),sc2=scoreOf(tb2,o,h.ds,h.size);
+          if(sc2!==null&&(!best||sc2<best.score))best={tb:tb2,ds:h.ds,off:o,nPos:k2+16,src:'lz4',score:sc2}}}}
+          }catch(e){}}
+          return best}
           function readTable(u8){
           var c=pickHdr(u8);
           if(!c.length)throw new Error('cabecera no valida');
@@ -399,9 +400,11 @@ jobs:
           try{var c=pickHdr(ORIG);
           c.forEach(function(h){t+='hdr le='+h.le+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ds='+h.ds+'\n';
           var f=findTable(ORIG,h);
-          if(f){t+='TABLA off='+f.off+' n='+f.tb.length+'\n';var sc=0;for(var i=0;i<f.tb.length;i++)sc+=f.tb[i].cs;t+='sumcs='+sc+' gap='+(f.off-h.ds-sc)+'\n'}
-          else t+='tabla no encontrada\n'});
-          t+='FIN\n'+hx(ORIG,ORIG.length-320,320)}
+          if(f){t+='MEJOR src='+f.src+' off='+f.off+' nPos='+f.nPos+' n='+f.tb.length+' score='+f.score+'\n';
+          var su=0,sc=0;for(var i=0;i<f.tb.length;i++){su+=f.tb[i].us;sc+=f.tb[i].cs}
+          t+='sumus='+su+' sumcs='+sc+'\n'}
+          else t+='sin candidato\n'});
+          t+='FIN\n'+hx(ORIG,ORIG.length-1024,1024)}
           catch(e){t+='ERROR: '+e.message}
           $('#log').textContent=t};
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
