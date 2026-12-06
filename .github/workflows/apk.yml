@@ -228,32 +228,36 @@ jobs:
           var t2=d++;putLen(t2,src.length-anchor);
           for(var k=anchor;k<src.length;k++)dst[d++]=src[k];
           return dst.subarray(0,d)}
-          function parseHdr(u8){
+          function parseHdr(u8,be){
           var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
           var sig='';for(var i=0;i<8;i++)sig+=String.fromCharCode(u8[i]);
           if(sig!=='UnityFS\u0000')throw new Error('no es UnityFS');
           var ver=dv.getUint32(8,false),p=12;
-          function rd(){var s='';while(p<u8.length&&u8[p]!==0)s+=String.fromCharCode(u8[p++]);p++;return s}
+          function rd(){var s='';while(p<u8.length&&u8[p]!==0&&p-12<64)s+=String.fromCharCode(u8[p++]);p++;return s}
           var unity=rd(),rev=rd();
-          var size=dv.getUint32(p,true)+dv.getUint32(p+4,true)*4294967296;p+=8;
-          var cbi=dv.getUint32(p,true);p+=4;
-          var ubi=dv.getUint32(p,true);p+=4;
-          var flags=dv.getUint32(p,true);p+=4;
+          var size=dv.getUint32(p,be)+dv.getUint32(p+4,be)*4294967296;p+=8;
+          var cbi=dv.getUint32(p,be);p+=4;
+          var ubi=dv.getUint32(p,be);p+=4;
+          var flags=dv.getUint32(p,be);p+=4;
           var ds=(flags&0x200)?((p+15)&~15):p;
-          return {ver:ver,size:size,cbi:cbi,ubi:ubi,flags:flags,ctype:flags&0x3f,ds:ds}}
-          function readTable(u8){
-          var h=parseHdr(u8),len=u8.length;
-          if(h.ver<6||h.ver>8)throw new Error('version '+h.ver);
+          return {ver:ver,size:size,cbi:cbi,ubi:ubi,flags:flags,ctype:flags&0x3f,ds:ds,be:be}}
+          function pickHdr(u8){var out=[];
+          [true,false].forEach(function(be){
+          try{var h=parseHdr(u8,be);
+          if(h.cbi>0&&h.cbi<u8.length&&h.ds<u8.length&&(h.ctype===0||h.ctype===2||h.ctype===3))out.push(h)}
+          catch(e){}});
+          return out}
+          function tableFrom(u8,h){
+          var len=u8.length;
           if(!h.cbi||h.cbi>len)throw new Error('cbi '+h.cbi);
           var io=len-h.cbi;
           if(h.flags&0x200)io=(io+15)&~15;
           if(io<h.ds)throw new Error('tabla solapada');
           var info;
           if(h.ctype===0)info=u8.subarray(io,io+h.cbi);
-          else if(h.ctype===2||h.ctype===3){
-          info=lz4dec(u8.subarray(io,io+h.cbi),h.ubi);
+          else{info=lz4dec(u8.subarray(io,io+h.cbi),h.ubi);
           if(info.length!==h.ubi)throw new Error('tabla incompleta')}
-          else throw new Error('compresion '+h.ctype);
+          if(info.length<20)throw new Error('info corta');
           var tv=new DataView(info.buffer,info.byteOffset,info.byteLength);
           var n=tv.getUint32(16,true);
           if(!(n>0&&n<20000))throw new Error('n='+n);
@@ -265,10 +269,17 @@ jobs:
           var f=tv.getUint16(p,true);p+=2;
           if(!us||!cs)throw new Error('bloque '+i+' vacio');
           tb.push({us:us,cs:cs,f:f});su+=us;sc+=cs}
-          if(su!==h.size)throw new Error('us '+su+' != size '+h.size);
+          if(h.size>len*0.25&&h.size<len*8&&su!==h.size)throw new Error('us '+su+' != size '+h.size);
           var gap=io-h.ds-sc;
           if(gap<0||gap>15)throw new Error('cs descuadra: '+gap);
           return {tb:tb,ds:h.ds,size:h.size}}
+          function readTable(u8){
+          var c=pickHdr(u8);
+          if(!c.length)throw new Error('cabecera no valida');
+          var errs=[];
+          for(var i=0;i<c.length;i++){
+          try{return tableFrom(u8,c[i])}catch(e){errs.push('be='+c[i].be+': '+e.message)}}
+          throw new Error(errs.join(' | '))}
           function decBlocks(u8,tb,dataStart){
           var dp=dataStart,parts=[],tot=0;
           for(var j=0;j<tb.length;j++){
@@ -286,7 +297,6 @@ jobs:
           function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
           function fromB64(s){var bin=atob(s),u=new Uint8Array(bin.length);
           for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
-          function hexs(u8,n){var s='';for(var i=0;i<Math.min(n,u8.length);i++)s+=u8[i].toString(16).padStart(2,'0');return s}
           function cat(n){n=n.toLowerCase();
             if(/depth|volume|slice|thick|displace|height|offset/.test(n))return 'vol';
             if(/crack|noise|shatter|break|fract/.test(n))return 'crack';
@@ -364,6 +374,8 @@ jobs:
           if(window.AndroidBridge){AndroidBridge.save(name,b64(u8));return}
           if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.save){
           window.webkit.messageHandlers.save.postMessage({name:name,b64:b64(u8)});return}
+          if(/iPad|iPhone|iPod/.test(navigator.userAgent)){
+          $('#log').innerHTML+='<br><span class="warn">sin puente: abre desde la app, no desde Safari</span>';return}
           var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;
           document.body.appendChild(a);a.click();a.remove()}
           var ORIG=null,OUT='',LAST=null;
@@ -377,11 +389,11 @@ jobs:
           s+=u8[i].toString(16).padStart(2,'0')+((i-off)%16===15?'\n':' ');return s}
           $('#dg').onclick=function(){
           if(!ORIG){$('#log').textContent='elige el archivo primero';return}
-          var t='len='+ORIG.length+'\n';
-          try{var h=parseHdr(ORIG);
-          t+='ver='+h.ver+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ctype='+h.ctype+' ds='+h.ds+'\n';
-          var f=readTable(ORIG);t+='TABLA OK n='+f.tb.length+'\n';
-          t+='INI\n'+hx(ORIG,0,96)+'\nFIN\n'+hx(ORIG,ORIG.length-256,256)}
+          var t='len='+ORIG.length+'\nINI\n'+hx(ORIG,0,128)+'\nFIN\n'+hx(ORIG,ORIG.length-128,128)+'\n';
+          try{var c=pickHdr(ORIG);
+          if(!c.length)t+='ninguna cabecera valida';
+          c.forEach(function(h){t+='cand be='+h.be+' ver='+h.ver+' size='+h.size+' cbi='+h.cbi+' ubi='+h.ubi+' flags=0x'+h.flags.toString(16)+' ctype='+h.ctype+' ds='+h.ds+'\n'});
+          if(c.length){try{var f=readTable(ORIG);t+='TABLA OK n='+f.tb.length}catch(e){t+='tabla: '+e.message}}}
           catch(e){t+='ERROR: '+e.message}
           $('#log').textContent=t};
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
@@ -527,9 +539,15 @@ jobs:
                     let n = d["name"], let b = d["b64"],
                     let data = Data(base64Encoded: b) else { return }
               let f = FileManager.default.temporaryDirectory.appendingPathComponent(n)
-              try? data.write(to: f)
-              let av = UIActivityViewController(activityItems: [f], applicationActivities: nil)
-              present(av, animated: true)
+              do {
+                try data.write(to: f)
+                let av = UIActivityViewController(activityItems: [f], applicationActivities: nil)
+                present(av, animated: true)
+              } catch {
+                let al = UIAlertController(title: "No se pudo guardar", message: error.localizedDescription, preferredStyle: .alert)
+                al.addAction(UIAlertAction(title: "OK", style: .default))
+                present(al, animated: true)
+              }
             }
           }
 
