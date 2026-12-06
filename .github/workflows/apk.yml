@@ -370,7 +370,7 @@ jobs:
           var k=keep?Math.max(0.18,Math.min(2.4,lum))*inten:inten;
           bdv.setFloat32(rel,Math.min(8,cc[0]*k),true);bdv.setFloat32(rel+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(rel+8,Math.min(8,cc[2]*k),true)});
           var comp=null;try{comp=lz4enc(copy)}catch(e){}
-          if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++});
+          if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+bl.cs-1+1);recol++}else skip++});
           say('recoloreados: '+recol+' (interior '+inN+' / bordes '+bdN+') · sin color: '+skip);
           var chk=dec(out);
           var iguales=0;for(var z=0;z<out.length;z++)if(out[z]===B[z])iguales++;
@@ -463,7 +463,7 @@ jobs:
           </dict></plist>
           EOF
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk "$SDK" -O App.swift -o HoloForge
+          xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios14.0 -sdk "$SDK" -O App.swift -o HoloForge
           mkdir -p Payload/HoloForge.app
           cp HoloForge Payload/HoloForge.app/
           cp Info.plist Payload/HoloForge.app/
