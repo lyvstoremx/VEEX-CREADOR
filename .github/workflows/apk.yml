@@ -1,0 +1,374 @@
+name: build apk
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: proyecto
+        run: |
+          mkdir -p app/src/main/java/ff/holo/forge app/src/main/assets
+          cp index.html app/src/main/assets/index.html
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          rootProject.name = 'holoforge'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.1.4' apply false }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=false
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'ff.holo.forge'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'ff.holo.forge'
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+            <application android:label="HoloForge">
+              <activity android:name=".MainActivity" android:exported="true"
+                        android:theme="@android:style/Theme.Material.NoActionBar"
+                        android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/ff/holo/forge/MainActivity.java <<'EOF'
+          package ff.holo.forge;
+
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.widget.Toast;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+
+          public class MainActivity extends Activity {
+            WebView wv;
+
+            @Override
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              wv = new WebView(this);
+              WebSettings s = wv.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(true);
+              s.setAllowFileAccessFromFileURLs(true);
+              s.setAllowUniversalAccessFromFileURLs(true);
+              wv.addJavascriptInterface(new Bridge(), "AndroidBridge");
+              setContentView(wv);
+              wv.loadUrl("file:///android_asset/index.html");
+            }
+
+            void toast(final String t) {
+              runOnUiThread(new Runnable() {
+                public void run() { Toast.makeText(MainActivity.this, t, Toast.LENGTH_LONG).show(); }
+              });
+            }
+
+            public class Bridge {
+              @JavascriptInterface
+              public void save(String name, String b64) {
+                try {
+                  byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                  if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    OutputStream os = getContentResolver().openOutputStream(u);
+                    os.write(data);
+                    os.close();
+                  } else {
+                    File d = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    File f = new File(d, name);
+                    FileOutputStream fo = new FileOutputStream(f);
+                    fo.write(data);
+                    fo.close();
+                  }
+                  toast("Guardado en Descargas: " + name);
+                } catch (Exception e) {
+                  toast("Error: " + e.getMessage());
+                }
+              }
+            }
+          }
+          EOF
+          cat > index.html <<'HTML'
+          <!doctype html><html><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+          <title>HoloForge FF</title><style>
+          body{margin:0;background:#070b12;color:#e8f1f9;font-family:system-ui,sans-serif;padding:14px}
+          .box{max-width:700px;margin:0 auto}
+          h1{font-size:18px;margin:0 0 10px;color:#7ee7f7}
+          canvas{width:100%;border-radius:12px;border:1px solid #1d2a3b;background:#02060b;display:block;margin-bottom:11px}
+          .segs{display:flex;gap:6px;margin-bottom:11px}
+          .segs button{flex:1;padding:11px 6px;font-size:12px;font-weight:800;border-radius:10px;border:1px solid #1d2a3b;background:#0a111c;color:#7d93ab}
+          .segs button.on{border-color:#22d3ee;background:#0d3746;color:#7ee7f7}
+          .pals{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:11px}
+          .pals button{aspect-ratio:1;border-radius:10px;border:2px solid transparent}
+          .pals button.on{border-color:#fff}
+          .sl{display:grid;grid-template-columns:80px 1fr 40px;gap:8px;align-items:center;margin-bottom:8px;font-size:11px;color:#8ba2ba}
+          .sl b{color:#22d3ee;text-align:right;font-family:monospace}
+          input[type=range]{-webkit-appearance:none;height:4px;background:#1b2c3d;border-radius:9px;width:100%}
+          input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#22d3ee}
+          .card{background:#0e1521;border:1px solid #1d2a3b;border-radius:13px;padding:12px;margin-bottom:10px}
+          button.act{width:100%;padding:15px;border-radius:11px;border:1px solid #22d3ee;background:#0f4d63;color:#b8f7ff;font-weight:900;font-size:14px}
+          button.act:disabled{opacity:.45}
+          button.ghost{width:100%;padding:11px;border-radius:10px;border:1px solid #1d2a3b;background:#0a111c;color:#8ba2ba;font-weight:700;margin-top:7px}
+          .stat{font-family:monospace;font-size:11px;color:#8ba2ba;padding:8px 10px;background:#060b12;border-radius:9px;border:1px solid #1d2a3b;white-space:pre-wrap;word-break:break-all;line-height:1.55;margin-top:9px}
+          .ok{color:#34d399}.bad{color:#f87171}
+          .chk{display:flex;gap:8px;font-size:12px;color:#9db3c9;background:#0a121c;border:1px solid #1d2a3b;border-radius:9px;padding:9px;margin-top:8px;align-items:center}
+          .hint{font-size:10.5px;color:#647c94;line-height:1.6;margin-top:8px}
+          </style></head><body><div class="box">
+          <h1>HoloForge FF</h1>
+          <div class="card">
+          <div class="segs">
+          <button id="tArm" class="on">ARMAS</button>
+          <button id="tPer">PERSONAJE</button>
+          </div>
+          <canvas id="cv" width="660" height="240"></canvas>
+          <div class="pals" id="pals"></div>
+          <div class="sl"><span>Matiz</span><input type="range" id="hue" min="0" max="360" value="272"><b id="hueV">272</b></div>
+          <div class="sl"><span>Brillo</span><input type="range" id="inten" min="30" max="300" value="150"><b id="intenV">1.5</b></div>
+          <div class="sl"><span>Volumen</span><input type="range" id="vol" min="0" max="100" value="62"><b id="volV">62</b></div>
+          <div class="sl"><span>Grietas</span><input type="range" id="crack" min="0" max="100" value="72"><b id="crackV">72</b></div>
+          <div class="chk"><input type="checkbox" id="useColor" checked><span>Cambiar color y emisión</span></div>
+          <div class="chk"><input type="checkbox" id="keep" checked><span>Conservar el contraste original</span></div>
+          </div>
+          <div class="card">
+          <button class="act" id="go">Generar y descargar</button>
+          <button class="ghost" id="again" hidden>Guardar otra vez</button>
+          <div class="stat" id="log">Elige armas o personaje y pulsa generar.</div>
+          <p class="hint">Sale con el nombre real del original y el mismo peso, directo a Descargas.</p>
+          </div>
+          </div>
+          <script>
+          var $=function(s){return document.querySelector(s)};
+          var C='3b33a855b934024c5c7d418add4258e058ad9679';
+          var T={
+           armas:{n:'shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D',tipo:'arma'},
+           personaje:{n:'optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D',tipo:'per'}
+          };
+          var CUR='armas',NAME=T.armas.n;
+          function lz4dec(src,maxOut){var dst=new Uint8Array(maxOut),s=0,d=0;
+          while(s<src.length){var tok=src[s++],lit=tok>>4;
+          if(lit===15){var b;do{b=src[s++];lit+=b}while(b===255&&s<src.length)}
+          for(var i=0;i<lit&&s<src.length;i++)dst[d++]=src[s++];
+          if(s>=src.length)break;
+          var off=src[s++]|(src[s++]<<8),ml=tok&15;
+          if(ml===15){var c;do{c=src[s++];ml+=c}while(c===255&&s<src.length)}
+          ml+=4;var m=d-off;
+          for(var j=0;j<ml;j++)dst[d++]=dst[m++];
+          if(d>=maxOut)break}
+          return dst.subarray(0,d)}
+          function lz4enc(src){var cap=src.length+(src.length>>5)+64,dst=new Uint8Array(cap),hash=new Int32Array(4096).fill(-1),s=0,d=0,anchor=0;
+          function H(v){return (Math.imul(v,2654435761)>>>20)&4095}
+          function putLen(t,lit){if(lit>=15){dst[t]=0xf0;var l=lit-15;while(l>=255){dst[d++]=255;l-=255}dst[d++]=l}else dst[t]=lit<<4}
+          while(s+12<src.length){var v=src[s]|(src[s+1]<<8)|(src[s+2]<<16)|(src[s+3]<<24),h=H(v),ref=hash[h];hash[h]=s;
+          if(ref>=0&&s-ref<65536&&src[ref]===src[s]&&src[ref+1]===src[s+1]&&src[ref+2]===src[s+2]&&src[ref+3]===src[s+3]){
+          var len=4;while(s+len<src.length&&src[ref+len]===src[s+len]&&len<65535)len++;
+          var t=d++;putLen(t,s-anchor);
+          for(var i=0;i<s-anchor;i++)dst[d++]=src[anchor+i];
+          dst[d++]=(s-ref)&255;dst[d++]=(s-ref)>>8;
+          var ml=len-4;
+          if(ml>=15){dst[t]|=15;var l2=ml-15;while(l2>=255){dst[d++]=255;l2-=255}dst[d++]=l2}else dst[t]|=ml;
+          s+=len;anchor=s}else s++}
+          var t2=d++;putLen(t2,src.length-anchor);
+          for(var k=anchor;k<src.length;k++)dst[d++]=src[k];
+          return dst.subarray(0,d)}
+          function parse(u8){var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),sig='';
+          for(var i=0;i<7;i++)sig+=String.fromCharCode(u8[i]);
+          if(sig!=='UnityFS')throw new Error('no es UnityFS');
+          var ver=dv.getUint32(8,false),p=12;
+          function rd(){var s='';while(p<u8.length&&u8[p]!==0)s+=String.fromCharCode(u8[p++]);p++;return s}
+          var unity=rd(),rev=rd();p+=8;
+          var cbi=dv.getUint32(p,false);p+=4;var ubi=dv.getUint32(p,false);p+=4;
+          var flags=dv.getUint32(p,false);p+=4;
+          if(flags&0x80)p=u8.length-cbi;
+          return {ver:ver,unity:unity,rev:rev,cbi:cbi,ubi:ubi,ctype:flags&0x3f,start:p}}
+          function dec(u8){var h=parse(u8),bi=u8.subarray(h.start,h.start+h.cbi);
+          if(h.ctype===2||h.ctype===3)bi=lz4dec(bi,h.ubi);else if(h.ctype===1)throw new Error('LZMA');
+          var dv=new DataView(bi.buffer,bi.byteOffset,bi.byteLength),p=16,n=dv.getUint32(p,false);p+=4;
+          var tb=[];
+          for(var i=0;i<n;i++){var us=dv.getUint32(p,false);p+=4;var cs=dv.getUint32(p,false);p+=4;var f=dv.getUint16(p,false);p+=2;tb.push({us:us,cs:cs,f:f&0x3f})}
+          var dp=h.start+h.cbi,parts=[],tot=0;
+          for(var j=0;j<tb.length;j++){var b=tb[j],co=dp,ch=u8.subarray(dp,dp+b.cs);dp+=b.cs;
+          var d2;
+          if(b.f===0)d2=ch;else if(b.f===2||b.f===3)d2=lz4dec(ch,b.us);else throw new Error('LZMA');
+          parts.push(d2);b.compOff=co;b.flatOff=tot;tot+=b.us}
+          var data=new Uint8Array(tot),o=0;
+          for(var k=0;k<parts.length;k++){data.set(parts[k],o);o+=parts[k].length}
+          return {hdr:h,tb:tb,data:data}}
+          function hsv2rgb(h,s,v){function f(n){var k=(n+h*12)%12;return v-v*s*Math.max(-1,Math.min(Math.min(k-3,9-k),1))}return [f(0),f(8),f(4)]}
+          var PALS=[['Cristal',272],['Megalodon',300],['Lava',18],['Cian',188],['Toxico',95],['Oro',44]];
+          PALS.forEach(function(pr,i){var b=document.createElement('button');
+          b.style.background='linear-gradient(160deg,hsl('+pr[1]+',95%,70%),hsl('+pr[1]+',90%,30%))';
+          b.onclick=function(){document.querySelectorAll('.pals button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
+          $('#hue').value=pr[1];$('#hueV').textContent=pr[1];$('#inten').value=pr[1]===18?215:155;$('#intenV').textContent=($('#inten').value/100).toFixed(1)};
+          if(i===0)b.classList.add('on');$('#pals').appendChild(b)});
+          ['hue','inten','vol','crack'].forEach(function(id){$('#'+id).oninput=function(){$('#'+id+'V').textContent=id==='inten'?($('#'+id).value/100).toFixed(1):$('#'+id).value}});
+          $('#tArm').onclick=function(){CUR='armas';NAME=T.armas.n;$('#tArm').classList.add('on');$('#tPer').classList.remove('on')};
+          $('#tPer').onclick=function(){CUR='personaje';NAME=T.personaje.n;$('#tPer').classList.add('on');$('#tArm').classList.remove('on')};
+          var cv=$('#cv'),cx=cv.getContext('2d'),seed=2027;
+          function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
+          var SH_=[];for(var q=0;q<56;q++)SH_.push({x:rnd(),y:rnd(),w:0.03+rnd()*0.09,h:0.05+rnd()*0.19,z:rnd(),rot:(rnd()-0.5)*1.7});
+          function perf(v){if(v<0.13)return 0.10*Math.sqrt(Math.max(0,1-Math.pow((v-0.075)/0.062,2)));
+          if(v<0.20)return 0.10+(v-0.13)*1.1;if(v<0.30)return 0.18-(v-0.20)*0.25;
+          if(v<0.55)return 0.155-(v-0.30)*0.10;return 0.11-(v-0.55)*0.11}
+          var t0=performance.now();
+          function draw(){var w=cv.width,h=cv.height,now=(performance.now()-t0)/1000;
+          var hue=+$('#hue').value,inten=+$('#inten').value/100,vol=+$('#vol').value/100,crack=+$('#crack').value/100,on=$('#useColor').checked;
+          cx.fillStyle='#02060b';cx.fillRect(0,0,w,h);
+          var ang=now*0.42;cx.save();cx.translate(w/2,h/2);
+          var gl=cx.createRadialGradient(0,0,6,0,0,130);
+          gl.addColorStop(0,'hsla('+hue+',100%,55%,'+(0.25*inten)+')');gl.addColorStop(1,'transparent');
+          cx.fillStyle=gl;cx.beginPath();cx.arc(0,0,130,0,6.284);cx.fill();
+          if(CUR==='armas'){
+          SH_.slice().sort(function(a,b){return a.z-b.z}).forEach(function(s){
+          var px=(s.x-0.5)*400+Math.sin(ang+s.z*2.2)*vol*70*(s.z-0.35);
+          var py=(s.y-0.5)*180+Math.cos(ang*0.7+s.x*3)*vol*13;
+          var sc=0.55+s.z*0.9,bw=s.w*235*sc,bh=s.h*140*sc;
+          cx.save();cx.translate(px,py);cx.rotate(s.rot+Math.sin(now+s.z*4)*0.05);
+          cx.fillStyle='rgba(5,9,14,.88)';
+          cx.beginPath();cx.moveTo(-bw/2,bh/2);cx.lineTo(-bw*0.15,-bh/2);cx.lineTo(bw/2,-bh*0.2);cx.lineTo(bw*0.25,bh/2);cx.closePath();cx.fill();
+          var lit=0.35+0.65*Math.abs(Math.sin(ang+s.z*3));
+          cx.strokeStyle=on?'hsla('+hue+',100%,'+(62+18*lit)+'%,'+Math.min(1,(0.3+0.55*lit)*inten)+')':'rgba(150,175,200,'+(0.2+0.4*lit)+')';
+          cx.lineWidth=1+s.z*1.4;cx.stroke();
+          if(crack>0&&s.z>0.45){cx.strokeStyle='hsla('+hue+',100%,82%,'+(0.5*crack)+')';cx.lineWidth=1;
+          cx.beginPath();cx.moveTo(-bw*0.3,bh*0.3);cx.lineTo(bw*0.1,-bh*0.25);cx.lineTo(bw*0.35,bh*0.15);cx.stroke()}
+          cx.restore()});
+          } else {
+          var sl=26;
+          for(var i=0;i<sl;i++){var v=i/(sl-1),py=(v-0.5)*h*0.86,pr=perf(v)*h*0.52;
+          var z=Math.cos(ang+v*1.9),par=Math.sin(ang*0.9+v*2.4)*vol*38*(v-0.4);
+          var a=(0.25+0.75*(0.5+0.5*z))*inten;
+          cx.strokeStyle=on?'hsla('+hue+',100%,'+(60+25*Math.abs(z))+'%,'+Math.min(1,a)+')':'rgba(150,175,200,'+(0.2+0.5*Math.abs(z))+')';
+          cx.lineWidth=1.1;
+          cx.beginPath();cx.ellipse(par,py,Math.max(1,pr*(0.5+0.5*Math.abs(z))),Math.max(1,pr*0.2),0,0,6.284);cx.stroke();
+          if(crack>0&&i%4===0){cx.strokeStyle='hsla('+hue+',100%,82%,'+(0.4*crack)+')';
+          cx.beginPath();cx.moveTo(par-pr*0.6,py);cx.lineTo(par+pr*0.5,py-pr*0.1);cx.stroke()}
+          }}
+          cx.restore();requestAnimationFrame(draw)}
+          draw();
+          var MIRS=[
+          {n:'jsDelivr',k:'raw',u:function(f){return 'https://cdn.jsdelivr.net/gh/lyvstoremx/Pruebas-levi@'+C+'/'+encodeURIComponent(f)}},
+          {n:'Statically',k:'raw',u:function(f){return 'https://cdn.statically.io/gh/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)}},
+          {n:'GitHub',k:'b64',u:function(f){return 'https://api.github.com/repos/lyvstoremx/Pruebas-levi/contents/'+encodeURIComponent(f)+'?ref='+C}},
+          {n:'raw',k:'raw',u:function(f){return 'https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)}}];
+          var CACHE={};
+          function grab(f,say){var i=0;
+          function next(){
+          if(i>=MIRS.length)return Promise.reject(new Error('ningun servidor respondio'));
+          var m=MIRS[i++];
+          return fetch(m.u(f),{cache:'no-store'}).then(function(r){
+          if(!r.ok){say(m.n+' HTTP '+r.status);return next()}
+          if(m.k==='b64')return r.json().then(function(j){var bin=atob((j.content||'').replace(/\n/g,'')),u=new Uint8Array(bin.length);
+          for(var k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);say(m.n+' OK');return u});
+          return r.arrayBuffer().then(function(ab){var u=new Uint8Array(ab);if(u.length<1000)throw new Error('vacio');say(m.n+' OK ('+u.length+' B)');return u})})
+          .catch(function(){say(m.n+' fallo');return next()})}
+          return next()}
+          function save(u8,name){if(window.AndroidBridge){var s='',CH=0x8000;
+          for(var i=0;i<u8.length;i+=CH)s+=String.fromCharCode.apply(null,u8.subarray(i,i+CH));
+          AndroidBridge.save(name,btoa(s));return}
+          var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+          var LAST=null;
+          $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
+          var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
+          var name=NAME,modName=NAME+' modificado';
+          Promise.resolve()
+          .then(function(){if(CACHE[name])return;return grab(name,say).then(function(u){CACHE[name]=u})})
+          .then(function(){if(CACHE[modName])return;return grab(modName,say).then(function(u){CACHE[modName]=u})})
+          .then(function(){
+          var A=CACHE[name],B=CACHE[modName];
+          say('descomprimiendo…');
+          var dA=dec(A),dB=dec(B);
+          if(dA.tb.length!==dB.tb.length)throw new Error('tablas distintas');
+          var blocks=[];
+          for(var i=0;i<dA.tb.length;i++){var a=dA.tb[i],b=dB.tb[i];
+          if(a.cs!==b.cs)throw new Error('bloque '+i+' de otro tamano');
+          var sa=A.subarray(a.compOff,a.compOff+a.cs),sb=B.subarray(b.compOff,b.compOff+b.cs),eq=true;
+          for(var k=0;k<sa.length;k++)if(sa[k]!==sb[k]){eq=false;break}
+          if(!eq)blocks.push({off:a.compOff,bytes:Array.from(sb),flatOff:a.flatOff,us:a.us,f:a.f})}
+          say('bloques del mod: '+blocks.length);
+          var out=new Uint8Array(A);
+          var hue=+$('#hue').value/360,inten=+$('#inten').value/100,keep=$('#keep').checked,useColor=$('#useColor').checked;
+          var cc=hsv2rgb(hue,0.9,1),recol=0,skip=0;
+          blocks.forEach(function(bl){
+          out.set(bl.bytes,bl.off);
+          if(!useColor||bl.f===1)return;
+          var d=dA.data,dv=new DataView(d.buffer,d.byteOffset,d.byteLength),slots=[];
+          for(var o=bl.flatOff-(bl.flatOff%4);o<bl.flatOff+bl.us-16;o+=4){
+          var r=dv.getFloat32(o,true),g=dv.getFloat32(o+4,true),bb=dv.getFloat32(o+8,true),al=dv.getFloat32(o+12,true);
+          if(!(r>-0.3&&r<6&&g>-0.3&&g<6&&bb>-0.3&&bb<6&&al>-0.1&&al<2))continue;
+          if(Math.abs(r)+Math.abs(g)+Math.abs(bb)<0.08)continue;
+          slots.push(o)}
+          if(!slots.length)return;
+          var copy=new Uint8Array(d.subarray(bl.flatOff,bl.flatOff+bl.us)),bdv=new DataView(copy.buffer);
+          slots.forEach(function(o){var rel=o-bl.flatOff;
+          var r=bdv.getFloat32(rel,true),g=bdv.getFloat32(rel+4,true),bb=bdv.getFloat32(rel+8,true);
+          var lum=Math.max(0.18,Math.min(2.4,(r+g+bb)/3)),k=keep?lum*inten:inten;
+          bdv.setFloat32(rel,Math.min(8,cc[0]*k),true);bdv.setFloat32(rel+4,Math.min(8,cc[1]*k),true);bdv.setFloat32(rel+8,Math.min(8,cc[2]*k),true)});
+          var comp=null;try{comp=lz4enc(copy)}catch(e){}
+          if(comp&&comp.length<=bl.cs){out.set(comp,bl.off);if(comp.length<bl.cs)out.fill(0,bl.off+comp.length,bl.off+bl.cs);recol++}else skip++});
+          say('recoloreados: '+recol+' · sin color: '+skip);
+          var chk=dec(out);
+          say('estructura: '+(chk.data.length===dA.data.length?'OK':'descuadre')+' · peso: '+(out.length===A.length?'IDENTICO':'DISTINTO'));
+          if(out.length!==A.length)throw new Error('el peso cambio');
+          LAST=out;save(out,name);
+          say('<span class="ok">Listo. Guardado en Descargas.</span>');
+          $('#again').hidden=false})
+          .catch(function(e){say('<span class="bad">Error: '+e.message+'</span>')})
+          .then(function(){btn.disabled=false})};
+          $('#again').onclick=function(){if(LAST)save(LAST,NAME)};
+          </script></body></html>
+          HTML
+      - name: compilar
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HoloForge-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
