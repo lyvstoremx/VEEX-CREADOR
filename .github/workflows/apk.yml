@@ -144,9 +144,6 @@ jobs:
           .box{max-width:700px;margin:0 auto}
           h1{font-size:18px;margin:0 0 10px;color:#7ee7f7}
           canvas{width:100%;border-radius:12px;border:1px solid #1d2a3b;background:#02060b;display:block;margin-bottom:11px}
-          .segs{display:flex;gap:6px;margin-bottom:11px}
-          .segs button{flex:1;padding:11px 6px;font-size:12px;font-weight:800;border-radius:10px;border:1px solid #1d2a3b;background:#0a111c;color:#7d93ab}
-          .segs button.on{border-color:#22d3ee;background:#0d3746;color:#7ee7f7}
           .pals{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:8px}
           .pals button{aspect-ratio:1;border-radius:10px;border:2px solid transparent}
           .pals button.on{border-color:#fff}
@@ -159,6 +156,8 @@ jobs:
           button.act{width:100%;padding:15px;border-radius:11px;border:1px solid #22d3ee;background:#0f4d63;color:#b8f7ff;font-weight:900;font-size:14px}
           button.act:disabled{opacity:.45}
           button.ghost{width:100%;padding:11px;border-radius:10px;border:1px solid #1d2a3b;background:#0a111c;color:#8ba2ba;font-weight:700;margin-top:7px}
+          .drop{border:2px dashed #26425c;border-radius:10px;padding:16px;text-align:center;font-size:12.5px;color:#7d93ab;background:#060b12;margin-top:8px}
+          .drop b{color:#cfe4f7}
           .stat{font-family:monospace;font-size:11px;color:#8ba2ba;padding:8px 10px;background:#060b12;border-radius:9px;border:1px solid #1d2a3b;white-space:pre-wrap;word-break:break-all;line-height:1.55;margin-top:9px}
           .ok{color:#34d399}.bad{color:#f87171}
           .chk{display:flex;gap:8px;font-size:12px;color:#9db3c9;background:#0a121c;border:1px solid #1d2a3b;border-radius:9px;padding:9px;margin-top:8px;align-items:center}
@@ -166,10 +165,6 @@ jobs:
           </style></head><body><div class="box">
           <h1>HoloForge FF</h1>
           <div class="card">
-          <div class="segs">
-          <button id="tArm" class="on">ARMAS</button>
-          <button id="tPer">PERSONAJE</button>
-          </div>
           <canvas id="cv" width="660" height="240"></canvas>
           <div class="lbl">Color interior</div>
           <div class="pals" id="pals"></div>
@@ -184,20 +179,21 @@ jobs:
           <div class="chk"><input type="checkbox" id="keep" checked><span>Conservar el contraste original</span></div>
           </div>
           <div class="card">
-          <button class="act" id="go">Generar y descargar</button>
+          <div class="lbl">Entra el original</div>
+          <div class="drop" id="dA">Toca para elegir el <b>ORIGINAL</b></div>
+          <input type="file" id="fA" hidden>
+          <button class="act" id="go" style="margin-top:10px" disabled>Generar y guardar</button>
           <button class="ghost" id="again" hidden>Guardar otra vez</button>
-          <div class="stat" id="log">Elige armas o personaje y pulsa generar.</div>
-          <p class="hint">Sale con el nombre real del original y el mismo peso.</p>
+          <div class="stat" id="log">Solo necesito el original. El modificado lo saco yo del repo.</div>
+          <p class="hint">El resultado sale con el nombre del original y el mismo peso.</p>
+          <div class="lbl" style="margin-top:12px">Plan B · si no baja el modificado</div>
+          <div class="drop" id="dB">Toca para elegirlo <b>a mano</b></div>
+          <input type="file" id="fB" hidden>
           </div>
           </div>
           <script>
           var $=function(s){return document.querySelector(s)};
           var C='3b33a855b934024c5c7d418add4258e058ad9679';
-          var T={
-           armas:{n:'shaders.P0K3UG2TfecMBhWMMV~2Fu8ReudIk~3D'},
-           personaje:{n:'optionalavatarres_commonab_shader.BNrjwQsbTrqz6jACY9i6FB6DyYI~3D'}
-          };
-          var CUR='armas',NAME=T.armas.n;
           function lz4dec(src,maxOut){var dst=new Uint8Array(maxOut),s=0,d=0;
           while(s<src.length){var tok=src[s++],lit=tok>>4;
           if(lit===15){var b;do{b=src[s++];lit+=b}while(b===255&&s<src.length)}
@@ -258,9 +254,7 @@ jobs:
           mkPal('pals',PALS,'#hue','#hueV',0);
           mkPal('pals2',PALS2,'#hue2','#hue2V',1);
           ['hue','hue2','inten','vol','crack'].forEach(function(id){$('#'+id).oninput=function(){$('#'+id+'V').textContent=id==='inten'?($('#'+id).value/100).toFixed(1):$('#'+id).value}});
-          $('#tArm').onclick=function(){CUR='armas';NAME=T.armas.n;$('#tArm').classList.add('on');$('#tPer').classList.remove('on')};
-          $('#tPer').onclick=function(){CUR='personaje';NAME=T.personaje.n;$('#tPer').classList.add('on');$('#tArm').classList.remove('on')};
-          var cv=$('#cv'),cx=cv.getContext('2d'),seed=2027;
+          var cv=$('#cv'),cx=cv.getContext('2d'),seed=2027,CUR='armas';
           function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
           var SH_=[];for(var q=0;q<56;q++)SH_.push({x:rnd(),y:rnd(),w:0.03+rnd()*0.09,h:0.05+rnd()*0.19,z:rnd(),rot:(rnd()-0.5)*1.7});
           function perf(v){if(v<0.13)return 0.10*Math.sqrt(Math.max(0,1-Math.pow((v-0.075)/0.062,2)));
@@ -302,23 +296,6 @@ jobs:
           }}
           cx.restore();requestAnimationFrame(draw)}
           draw();
-          var MIRS=[
-          {n:'jsDelivr',k:'raw',u:function(f){return 'https://cdn.jsdelivr.net/gh/lyvstoremx/Pruebas-levi@'+C+'/'+encodeURIComponent(f)}},
-          {n:'Statically',k:'raw',u:function(f){return 'https://cdn.statically.io/gh/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)}},
-          {n:'GitHub',k:'b64',u:function(f){return 'https://api.github.com/repos/lyvstoremx/Pruebas-levi/contents/'+encodeURIComponent(f)+'?ref='+C}},
-          {n:'raw',k:'raw',u:function(f){return 'https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)}}];
-          var CACHE={};
-          function grab(f,say){var i=0;
-          function next(){
-          if(i>=MIRS.length)return Promise.reject(new Error('ningun servidor respondio'));
-          var m=MIRS[i++];
-          return fetch(m.u(f),{cache:'no-store'}).then(function(r){
-          if(!r.ok){say(m.n+' HTTP '+r.status);return next()}
-          if(m.k==='b64')return r.json().then(function(j){var bin=atob((j.content||'').replace(/\n/g,'')),u=new Uint8Array(bin.length);
-          for(var k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);say(m.n+' OK');return u});
-          return r.arrayBuffer().then(function(ab){var u=new Uint8Array(ab);if(u.length<1000)throw new Error('vacio');say(m.n+' OK ('+u.length+' B)');return u})})
-          .catch(function(){say(m.n+' fallo');return next()})}
-          return next()}
           function b64(u8){var s='',CH=0x8000;
           for(var i=0;i<u8.length;i+=CH)s+=String.fromCharCode.apply(null,u8.subarray(i,i+CH));
           return btoa(s)}
@@ -328,15 +305,42 @@ jobs:
           window.webkit.messageHandlers.save.postMessage({name:name,b64:b64(u8)});return}
           var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;
           document.body.appendChild(a);a.click();a.remove()}
-          var LAST=null;
+          var ORIG=null,MOD=null,OUT='',LAST=null;
+          function upd(){$('#go').disabled=!ORIG}
+          $('#dA').onclick=function(){$('#fA').click()};
+          $('#dB').onclick=function(){$('#fB').click()};
+          $('#fA').onchange=async function(e){var f=e.target.files[0];if(!f)return;
+          ORIG=new Uint8Array(await f.arrayBuffer());OUT=f.name;
+          CUR=(f.name.indexOf('avatar')>=0)?'personaje':'armas';
+          $('#dA').innerHTML='ORIGINAL: '+f.name+' ('+ORIG.length+' B)';upd()};
+          $('#fB').onchange=async function(e){var f=e.target.files[0];if(!f)return;
+          MOD=new Uint8Array(await f.arrayBuffer());
+          $('#dB').innerHTML='MODIFICADO a mano: '+f.name+' ('+MOD.length+' B)'};
+          function grab(f,say){
+          var M=[
+          {n:'GitHub',k:'b64',u:'https://api.github.com/repos/lyvstoremx/Pruebas-levi/contents/'+encodeURIComponent(f)+'?ref='+C},
+          {n:'raw',k:'raw',u:'https://raw.githubusercontent.com/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)},
+          {n:'Statically',k:'raw',u:'https://cdn.statically.io/gh/lyvstoremx/Pruebas-levi/'+C+'/'+encodeURIComponent(f)},
+          {n:'jsDelivr',k:'raw',u:'https://cdn.jsdelivr.net/gh/lyvstoremx/Pruebas-levi@'+C+'/'+encodeURIComponent(f).replace(/~/g,'%7E')}];
+          var i=0;
+          function next(){
+          if(i>=M.length)return Promise.reject(new Error('no se pudo bajar el modificado, usa el plan B'));
+          var m=M[i++];
+          say('bajando modificado por '+m.n+'…');
+          return fetch(m.u,{cache:'no-store'}).then(function(r){
+          if(!r.ok){say(m.n+' HTTP '+r.status);return next()}
+          if(m.k==='b64')return r.json().then(function(j){var bin=atob((j.content||'').replace(/\n/g,'')),u=new Uint8Array(bin.length);
+          for(var k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);say(m.n+' OK');return u});
+          return r.arrayBuffer().then(function(ab){var u=new Uint8Array(ab);if(u.length<1000)throw new Error('vacio');say(m.n+' OK ('+u.length+' B)');return u})})
+          .catch(function(){say(m.n+' fallo');return next()})}
+          return next()}
           $('#go').onclick=function(){var log=$('#log'),btn=$('#go');btn.disabled=true;$('#again').hidden=true;
           var lines=[];function say(t){lines.push(t);log.innerHTML=lines.join('<br>')}
-          var name=NAME,modName=NAME+' modificado';
           Promise.resolve()
-          .then(function(){if(CACHE[name])return;return grab(name,say).then(function(u){CACHE[name]=u})})
-          .then(function(){if(CACHE[modName])return;return grab(modName,say).then(function(u){CACHE[modName]=u})})
-          .then(function(){
-          var A=CACHE[name],B=CACHE[modName];
+          .then(function(){if(MOD)return MOD;return grab(OUT+' modificado',say)})
+          .then(function(B){
+          var A=ORIG;
+          if(A.length!==B.length)throw new Error('el modificado no corresponde a ese original');
           say('descomprimiendo…');
           var dA=dec(A),dB=dec(B);
           if(dA.tb.length!==dB.tb.length)throw new Error('tablas distintas');
@@ -378,12 +382,12 @@ jobs:
           say('estructura: '+(chk.data.length===dA.data.length?'OK':'descuadre')+' · peso: '+(out.length===A.length?'IDENTICO':'DISTINTO')+' · igual al modificado: '+pct+'%');
           if(out.length!==A.length)throw new Error('el peso cambio');
           if(!useColor&&pct!=='100.00')throw new Error('no reprodujo el mod exacto');
-          LAST=out;save(out,name);
-          say('<span class="ok">Listo.</span>');
+          LAST=out;save(out,OUT);
+          say('<span class="ok">Listo. Guardado con el nombre del original.</span>');
           $('#again').hidden=false})
           .catch(function(e){say('<span class="bad">Error: '+e.message+'</span>')})
           .then(function(){btn.disabled=false})};
-          $('#again').onclick=function(){if(LAST)save(LAST,NAME)};
+          $('#again').onclick=function(){if(LAST)save(LAST,OUT)};
           </script></body></html>
           HTML
           cp index.html app/src/main/assets/index.html
@@ -467,8 +471,7 @@ jobs:
           <key>MinimumOSVersion</key><string>14.0</string>
           <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
           <key>UILaunchScreen</key><dict/>
-          <key>UISupportedInterfaceOrientations</key>
-          <array><string>UIInterfaceOrientationPortrait</string></array>
+          <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
           </dict></plist>
           EOF
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
