@@ -406,17 +406,18 @@ jobs:
           var B=fromB64(window.MODS[OUT]);
           if(A.length!==B.length)throw new Error('el original no corresponde');
           say('comparando…');
-          var hA=pickHdr(A)[0];
-          if(!hA)throw new Error('cabecera no valida');
+          var hA=pickHdr(A)[0],hB=pickHdr(B)[0];
+          if(!hA||!hB)throw new Error('cabecera no valida');
+          say('A size='+hA.size+' cbi='+hA.cbi+' ds='+hA.ds);
+          say('B size='+hB.size+' cbi='+hB.cbi+' ds='+hB.ds);
           var g=walk(A,hA).tb[0];
-          var flatA=flat(A,hA);
-          if(flatA.length!==g.us)throw new Error('original raro');
-          var flatB=flat(B,hA);
-          if(flatB.length!==g.us)throw new Error('modificado '+flatB.length+' / '+g.us);
+          var flatA=flat(A,hA),flatB=flat(B,hB);
+          say('A='+flatA.length+' B='+flatB.length+' Aused='+g.cs);
+          var lim=Math.min(flatA.length,flatB.length);
           var mod=new Uint8Array(flatA),L=mod.length,diffs=[],i=0;
-          while(i<L){
+          while(i<lim){
             if(flatA[i]!==flatB[i]){var st=i;
-              while(i<L&&flatA[i]!==flatB[i]&&i-st<8192)i++;
+              while(i<lim&&flatA[i]!==flatB[i]&&i-st<8192)i++;
               mod.set(flatB.subarray(st,i),st);diffs.push([st,i])}
             else i++}
           say('tramos distintos: '+diffs.length);
@@ -459,8 +460,6 @@ jobs:
           var out=new Uint8Array(A);
           out.set(comp,g.compOff);
           out.fill(0,g.compOff+comp.length,g.compOff+g.cs);
-          var iguales=0;for(var z=0;z<out.length;z++)if(out[z]===B[z])iguales++;
-          say('igual al modificado: '+(iguales/out.length*100).toFixed(2)+'%');
           var chk=dec(out);
           if(chk.tb[0].cs!==g.cs)throw new Error('salida: comprimido '+chk.tb[0].cs);
           say('salida: se vuelve a abrir OK');
