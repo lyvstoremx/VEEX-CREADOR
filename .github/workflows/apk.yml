@@ -222,22 +222,36 @@ jobs:
           for(var j=0;j<ml;j++)dst[d++]=dst[m++];
           if(d>=maxOut)break}
           var r=dst.subarray(0,d);r.used=s;return r}
-          function lz4enc(src){var cap=src.length+(src.length>>4)+1024,dst=new Uint8Array(cap),hash=new Int32Array(65536).fill(-1),s=0,d=0,anchor=0;
+          function lz4enc(src){
+          var n=src.length,cap=n+(n>>3)+4096,dst=new Uint8Array(cap);
+          var head=new Int32Array(65536).fill(-1),prev=new Int32Array(n);
+          var s=0,d=0,anchor=0;
           function H(p){return (Math.imul(src[p]|(src[p+1]<<8)|(src[p+2]<<16),2654435761)>>>16)&0xffff}
           function put(t,l){if(l>=15){dst[t]=0xf0;var q=l-15;while(q>=255){dst[d++]=255;q-=255}dst[d++]=q}else dst[t]=l<<4}
-          while(s+4<src.length){var h=H(s),ref=hash[h];hash[h]=s;
-          if(ref>=0&&s-ref<65535&&src[ref]===src[s]&&src[ref+1]===src[s+1]&&src[ref+2]===src[s+2]&&src[ref+3]===src[s+3]){
-          var len=4;while(s+len<src.length&&src[ref+len]===src[s+len]&&len<65535)len++;
-          var t=d++;put(t,s-anchor);
-          for(var q=0;q<s-anchor;q++)dst[d++]=src[anchor+q];
-          dst[d++]=(s-ref)&255;dst[d++]=(s-ref)>>8;
-          var ml=len-4;
-          if(ml>=15){dst[t]|=15;var z=ml-15;while(z>=255){dst[d++]=255;z-=255}dst[d++]=z}else dst[t]|=ml;
-          var e=s+len;
-          for(var p2=s+1;p2<e&&p2+4<src.length;p2++)hash[H(p2)]=p2;
-          s=e;anchor=s}else s++}
-          var t2=d++;put(t2,src.length-anchor);
-          for(var k=anchor;k<src.length;k++)dst[d++]=src[k];
+          while(s+4<n){
+            var h=H(s),c=head[h],bl=0,br=0,dep=0;
+            while(c>=0&&s-c<65535&&dep<32){
+              if(src[c+bl]===src[s+bl]){
+                var l=0;
+                while(s+l<n&&src[c+l]===src[s+l]&&l<65535)l++;
+                if(l>bl){bl=l;br=c;if(l>=256)break}
+              }
+              c=prev[c];dep++;
+            }
+            prev[s]=head[h];head[h]=s;
+            if(bl>=4){
+              var t=d++;put(t,s-anchor);
+              for(var q=0;q<s-anchor;q++)dst[d++]=src[anchor+q];
+              dst[d++]=(s-br)&255;dst[d++]=(s-br)>>8;
+              var ml=bl-4;
+              if(ml>=15){dst[t]|=15;var z=ml-15;while(z>=255){dst[d++]=255;z-=255}dst[d++]=z}else dst[t]|=ml;
+              var e=s+bl;
+              for(var p2=s+1;p2<e&&p2+4<n;p2++){var hh=H(p2);prev[p2]=head[hh];head[hh]=p2}
+              s=e;anchor=s;
+            } else s++;
+          }
+          var t2=d++;put(t2,n-anchor);
+          for(var k=anchor;k<n;k++)dst[d++]=src[k];
           return dst.subarray(0,d)}
           function parseHdr(u8,le){
           var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
@@ -408,19 +422,17 @@ jobs:
           say('comparando…');
           var hA=pickHdr(A)[0],hB=pickHdr(B)[0];
           if(!hA||!hB)throw new Error('cabecera no valida');
-          say('A size='+hA.size+' cbi='+hA.cbi+' ds='+hA.ds);
-          say('B size='+hB.size+' cbi='+hB.cbi+' ds='+hB.ds);
           var g=walk(A,hA).tb[0];
           var flatA=flat(A,hA),flatB=flat(B,hB);
-          say('A='+flatA.length+' B='+flatB.length+' Aused='+g.cs);
+          say('A='+flatA.length+' B='+flatB.length);
           var lim=Math.min(flatA.length,flatB.length);
-          var mod=new Uint8Array(flatA),L=mod.length,diffs=[],i=0;
+          var mod=new Uint8Array(flatA),L=mod.length,diffs=[],i=0,cambiados=0;
           while(i<lim){
             if(flatA[i]!==flatB[i]){var st=i;
               while(i<lim&&flatA[i]!==flatB[i]&&i-st<8192)i++;
-              mod.set(flatB.subarray(st,i),st);diffs.push([st,i])}
+              mod.set(flatB.subarray(st,i),st);diffs.push([st,i]);cambiados+=i-st}
             else i++}
-          say('tramos distintos: '+diffs.length);
+          say('tramos: '+diffs.length+' bytes: '+cambiados);
           var useColor=$('#useColor').checked,useProps=$('#useProps').checked;
           var VOL=+$('#vol').value/100,CR=+$('#crack').value/100;
           var mv=new DataView(mod.buffer);
@@ -451,9 +463,7 @@ jobs:
                 mv.setFloat32(o,Math.min(8,cc[0]*k),true);mv.setFloat32(o+4,Math.min(8,cc[1]*k),true);mv.setFloat32(o+8,Math.min(8,cc[2]*k),true)}
             }
           });
-          say('colores: línea '+inN+' / borde '+bdN+' / núcleo '+nuN+' · props vol '+pv+' grietas '+pc+' scan '+ps+' brillo '+pg);
-          var nm=Object.keys(names);
-          if(nm.length)say('nombres: '+nm.slice(0,20).join(' '));
+          say('colores: '+inN+'/'+bdN+'/'+nuN+' · props '+pv+'/'+pc+'/'+ps+'/'+pg);
           var comp=lz4enc(mod);
           say('comprimido: '+comp.length+' / '+g.cs+' (margen '+(g.cs-comp.length)+')');
           if(comp.length>g.cs)throw new Error('no cabe por '+(comp.length-g.cs));
@@ -462,7 +472,7 @@ jobs:
           out.fill(0,g.compOff+comp.length,g.compOff+g.cs);
           var chk=dec(out);
           if(chk.tb[0].cs!==g.cs)throw new Error('salida: comprimido '+chk.tb[0].cs);
-          say('salida: se vuelve a abrir OK');
+          say('salida OK');
           LAST=out;save(out,OUT);
           say('<span class="ok">Listo.</span>');
           $('#again').hidden=false})
